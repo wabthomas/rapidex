@@ -1,0 +1,768 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useParams } from "next/navigation";
+import {
+  Copy,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  Upload,
+  ShieldAlert,
+  FileText,
+  Printer,
+} from "lucide-react";
+import { api, fmtDate, fmtCrypto, fmtFiat, RequestError } from "@/lib/api-client";
+import { Alert, LoadingBlock, StatusBadge, Spinner, Toast } from "@/components/ui";
+import {
+  CLIENT_STEPS,
+  clientStepIndex,
+  isDisputed,
+  isRejectedFamily,
+  STATUS_LABELS,
+  type OrderStatus,
+} from "@/lib/domain/status";
+
+interface Detail {
+  order: {
+    reference: string;
+    status: OrderStatus;
+    cryptoAmount: string;
+    cryptoReceived: string;
+    walletAddress: string;
+    walletAddressConfirmed: boolean;
+    fiatCurrency: string;
+    rate: string;
+    feeAmount: string;
+    totalFiatAmount: string;
+    paymentDeadline: string | null;
+    receivedAt: string | null;
+    completedAt: string | null;
+    createdAt: string;
+    metadata: Record<string, unknown>;
+  };
+  crypto: { symbol: string; name: string } | null;
+  network: {
+    code: string;
+    name: string;
+    explorerBaseUrl: string;
+    confirmationsRequired: number;
+  } | null;
+  paymentAccount: {
+    label: string;
+    accountNumber: string;
+    accountHolderName: string;
+    currency: string;
+    instructions: string | null;
+    methodCode: string;
+    methodName: string;
+  } | null;
+  history: { fromStatus: string | null; toStatus: string; actorRole: string; comment: string | null; createdAt: string }[];
+  submission: {
+    senderNumber: string;
+    senderName: string | null;
+    transactionReference: string;
+    paidAt: string;
+    declaredAmount: string;
+    currency: string;
+    status: string;
+    submittedAt: string;
+  } | null;
+  proofs: { id: string; contentType: string; sizeBytes: number }[];
+  proofUrl: string | null;
+  verifications: { level: string; decision: string; justification: string; amountReceived: string | null; createdAt: string }[];
+  transfers: {
+    quantity: string;
+    fromAddress: string;
+    toAddress: string;
+    txid: string;
+    status: string;
+    confirmations: number;
+    requiredConfirmations: number;
+    sentAt: string;
+    explorerUrl: string | null;
+  }[];
+  disputes: { id: string; reason: string; status: string; createdAt: string }[];
+  refunds: { id: string; amount: string; currency: string; status: string; momoReference: string | null }[];
+}
+
+function CopyButton({ value, label }: { value: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+        } catch {
+          /* fallback */
+          const ta = document.createElement("textarea");
+          ta.value = value;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          ta.remove();
+        }
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      }}
+      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+    >
+      {copied ? <CheckCircle2 size={13} className="text-emerald-600" /> : <Copy size={13} />}
+      {copied ? "Copié !" : (label ?? "Copier")}
+    </button>
+  );
+}
+
+function Countdown({ deadline }: { deadline: string }) {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => force((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const ms = new Date(deadline).getTime() - Date.now();
+  if (ms <= 0) return <span className="text-red-600">Délai dépassé — contactez le support</span>;
+  const m = Math.floor(ms / 60000);
+  const s = Math.floor((ms % 60000) / 1000);
+  const urgent = ms < 5 * 60 * 1000;
+  return (
+    <span className={urgent ? "font-bold text-red-600" : "font-bold text-orange-600"}>
+      {m} min {String(s).padStart(2, "0")} s restantes
+    </span>
+  );
+}
+
+export default function OrderDetailPage() {
+  const { reference } = useParams<{ reference: string }>();
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; kind: "success" | "error" } | null>(null);
+
+  // État formulaire de dépôt
+  const [showProofForm, setShowProofForm] = useState(false);
+  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [proofPreview, setProofPreview] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [form, setForm] = useState({
+    senderNumber: "",
+    senderName: "",
+    transactionReference: "",
+    paidAt: "",
+    declaredAmount: "",
+    confirm: false,
+  });
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // Confirmation DRAFT
+  const [confirmAddr, setConfirmAddr] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+
+  // Litige
+  const [disputeOpen, setDisputeOpen] = useState(false);
+  const [dispute, setDispute] = useState({ reason: "", description: "" });
+
+  const load = useCallback(async () => {
+    try {
+      const d = await api.get<Detail>(`/api/orders/${reference}`);
+      setDetail(d);
+      if (d.order.status === "PAYMENT_PENDING") {
+        setForm((f) => ({ ...f, declaredAmount: d.order.totalFiatAmount }));
+      }
+    } catch (e) {
+      setError(e instanceof RequestError ? e.message : "Commande introuvable");
+    }
+  }, [reference]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const order = detail?.order;
+  const stepIdx = order ? clientStepIndex(order.status) : -1;
+  const lastHistoryComment = useMemo(() => {
+    if (!detail) return null;
+    const withComment = [...detail.history].reverse().find((h) => h.comment);
+    return withComment?.comment ?? null;
+  }, [detail]);
+
+  async function confirmOrder() {
+    setFormError(null);
+    if (!confirmAddr) {
+      setFormError("Confirmez l'adresse du portefeuille");
+      return;
+    }
+    setConfirming(true);
+    try {
+      await api.post(`/api/orders/${reference}/confirm`, { walletAddressConfirmed: true });
+      await load();
+      setToast({ msg: "Commande confirmée — instructions disponibles", kind: "success" });
+    } catch (e) {
+      setFormError(e instanceof RequestError ? e.message : "Confirmation impossible");
+    } finally {
+      setConfirming(false);
+    }
+  }
+
+  function onFileChange(f: File | null) {
+    setProofFile(f);
+    if (proofPreview) URL.revokeObjectURL(proofPreview);
+    setProofPreview(f ? URL.createObjectURL(f) : null);
+  }
+
+  async function submitProof(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError(null);
+    if (!proofFile) return setFormError("Capture d'écran du paiement requise");
+    if (!form.confirm) return setFormError("Confirmez la déclaration de paiement");
+
+    const fd = new FormData();
+    fd.append("senderNumber", form.senderNumber);
+    fd.append("senderName", form.senderName);
+    fd.append("transactionReference", form.transactionReference);
+    fd.append("paidAt", form.paidAt || new Date().toISOString());
+    fd.append("declaredAmount", form.declaredAmount);
+    fd.append("confirmationDeclared", "true");
+    fd.append("proof", proofFile);
+
+    setSending(true);
+    try {
+      await api.form(`/api/orders/${reference}/submission`, fd);
+      setShowProofForm(false);
+      await load();
+      setToast({ msg: "Justificatif transmis — en attente de vérification", kind: "success" });
+    } catch (err) {
+      setFormError(err instanceof RequestError ? err.message : "Envoi impossible");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function submitDispute(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError(null);
+    try {
+      await api.post(`/api/orders/${reference}/dispute`, dispute);
+      setDisputeOpen(false);
+      await load();
+      setToast({ msg: "Litige ouvert — notre équipe vous répondra", kind: "success" });
+    } catch (err) {
+      setFormError(err instanceof RequestError ? err.message : "Ouverture impossible");
+    }
+  }
+
+  if (error) return <Alert kind="error">{error}</Alert>;
+  if (!detail || !order) return <LoadingBlock label="Chargement de la commande…" />;
+
+  const symbol = detail.crypto?.symbol ?? "";
+  const transfer = detail.transfers[0];
+  const canSubmitProof =
+    order.status === "PAYMENT_PENDING" || order.status === "PAYMENT_SUBMITTED";
+
+  return (
+    <div className="space-y-5">
+      <Toast message={toast?.msg ?? null} kind={toast?.kind} onClose={() => setToast(null)} />
+
+      {/* En-tête */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-3">
+            <h1 className="text-xl font-black text-navy-900 md:text-2xl">{order.reference}</h1>
+            <StatusBadge status={order.status} />
+          </div>
+          <p className="mt-1 text-sm text-slate-500">
+            {fmtCrypto(order.cryptoReceived, symbol)} · créée le {fmtDate(order.createdAt)}
+          </p>
+        </div>
+        <button
+          onClick={() => window.print()}
+          className="btn-secondary text-xs print:hidden"
+        >
+          <Printer size={14} /> Reçu / récapitulatif
+        </button>
+      </div>
+
+      {/* Pipeline */}
+      <div className="card overflow-x-auto p-4 print:hidden">
+        <ol className="flex min-w-max items-center gap-1 md:gap-2">
+          {CLIENT_STEPS.map((s, i) => {
+            const done = stepIdx > i || order.status === "COMPLETED";
+            const current = stepIdx === i;
+            const bad = isRejectedFamily(order.status) || isDisputed(order.status);
+            return (
+              <li key={s.status} className="flex items-center">
+                <div
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                    done
+                      ? "bg-emerald-500 text-white"
+                      : current
+                        ? bad
+                          ? "bg-red-500 text-white"
+                          : "bg-accent-500 text-white"
+                        : "bg-slate-200 text-slate-500"
+                  }`}
+                >
+                  {done ? "✓" : i + 1}
+                </div>
+                <span
+                  className={`ml-1.5 hidden text-[11px] font-medium md:inline ${
+                    current ? "text-navy-900" : done ? "text-emerald-700" : "text-slate-400"
+                  }`}
+                >
+                  {s.label}
+                </span>
+                {i < CLIENT_STEPS.length - 1 && (
+                  <span className={`mx-1.5 h-px w-4 md:w-6 ${done ? "bg-emerald-400" : "bg-slate-200"}`} />
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+
+      {formError && <Alert kind="error">{formError}</Alert>}
+
+      {/* ===== DRAFT : récapitulatif + confirmation ===== */}
+      {order.status === "DRAFT" && (
+        <div className="card p-5">
+          <h2 className="font-bold text-navy-900">Confirmez votre commande</h2>
+          <dl className="mt-4 space-y-2 text-sm">
+            <div className="flex justify-between"><dt className="text-slate-500">Vous recevez</dt><dd className="font-bold">{fmtCrypto(order.cryptoReceived, symbol)}</dd></div>
+            <div className="flex justify-between"><dt className="text-slate-500">Réseau</dt><dd>{detail.network?.name} ({detail.network?.code})</dd></div>
+            <div className="flex justify-between"><dt className="text-slate-500">Adresse destinataire</dt><dd className="max-w-[60%] truncate font-mono text-xs">{order.walletAddress}</dd></div>
+            <div className="flex justify-between"><dt className="text-slate-500">Frais</dt><dd>{fmtFiat(order.feeAmount, order.fiatCurrency)}</dd></div>
+            <div className="flex justify-between border-t border-slate-100 pt-2 text-base">
+              <dt className="font-bold">Total à payer</dt>
+              <dd className="font-black text-accent-600">{fmtFiat(order.totalFiatAmount, order.fiatCurrency)}</dd>
+            </div>
+          </dl>
+          <label className="mt-4 flex cursor-pointer items-start gap-2 text-sm text-slate-600">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4"
+              checked={confirmAddr}
+              onChange={(e) => setConfirmAddr(e.target.checked)}
+            />
+            Je confirme l&apos;adresse du portefeuille destinataire ({order.walletAddress}).
+          </label>
+          <button onClick={confirmOrder} disabled={confirming} className="btn-primary mt-4 w-full">
+            {confirming && <Spinner className="h-4 w-4 text-white" />}
+            Confirmer et recevoir les instructions de paiement
+          </button>
+        </div>
+      )}
+
+      {/* ===== PAYMENT_PENDING : instructions + bouton dépôt ===== */}
+      {order.status === "PAYMENT_PENDING" && detail.paymentAccount && (
+        <div className="card border-t-4 border-t-accent-500 p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="font-bold text-navy-900">Instructions de paiement</h2>
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-orange-600">
+              <Clock size={14} />
+              {order.paymentDeadline ? <Countdown deadline={order.paymentDeadline} /> : ""}
+            </span>
+          </div>
+
+          <div className="mt-4 rounded-xl bg-navy-900 p-4 text-white">
+            <p className="text-xs uppercase tracking-wide text-slate-400">Montant exact à envoyer</p>
+            <p className="mt-1 text-3xl font-black text-accent-400">
+              {fmtFiat(order.totalFiatAmount, order.fiatCurrency)}
+            </p>
+            <p className="mt-1 text-xs text-slate-400">
+              Envoyez EXACTEMENT ce montant — un écart retarde la vérification.
+            </p>
+          </div>
+
+          <dl className="mt-4 space-y-3 text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-slate-500">Opérateur</dt>
+              <dd className="font-bold text-navy-900">
+                {detail.paymentAccount.methodName} · {detail.paymentAccount.label}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-slate-500">Bénéficiaire</dt>
+              <dd className="font-bold text-navy-900">{detail.paymentAccount.accountHolderName}</dd>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <dt className="text-slate-500">Numéro Mobile Money</dt>
+              <dd className="flex items-center gap-2">
+                <span className="font-mono text-base font-bold text-navy-900">
+                  {detail.paymentAccount.accountNumber}
+                </span>
+                <CopyButton value={detail.paymentAccount.accountNumber.replace(/\s/g, "")} label="Copier le numéro" />
+              </dd>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <dt className="text-slate-500">Montant</dt>
+              <dd className="flex items-center gap-2">
+                <span className="font-bold">{fmtFiat(order.totalFiatAmount, order.fiatCurrency)}</span>
+                <CopyButton value={String(order.totalFiatAmount)} label="Copier le montant" />
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-slate-500">Référence de commande</dt>
+              <dd className="flex items-center gap-2">
+                <span className="font-mono font-bold">{order.reference}</span>
+                <CopyButton value={order.reference} />
+              </dd>
+            </div>
+          </dl>
+
+          {detail.paymentAccount.instructions && (
+            <p className="mt-4 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
+              <strong>Procédure :</strong> {detail.paymentAccount.instructions}
+            </p>
+          )}
+
+          <button onClick={() => setShowProofForm((v) => !v)} className="btn-accent mt-5 w-full">
+            <Upload size={16} />
+            J&apos;ai effectué le paiement — déclarer le transfert
+          </button>
+        </div>
+      )}
+
+      {/* ===== Formulaire de preuve ===== */}
+      {showProofForm && canSubmitProof && (
+        <form onSubmit={submitProof} className="card space-y-4 border-t-4 border-t-emerald-500 p-5">
+          <h2 className="font-bold text-navy-900">Déclaration du paiement</h2>
+          {formError && <Alert kind="error">{formError}</Alert>}
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="label" htmlFor="senderNumber">Numéro Mobile Money utilisé</label>
+              <input
+                id="senderNumber"
+                required
+                className="input"
+                placeholder="+250 7xx xxx xxx"
+                value={form.senderNumber}
+                onChange={(e) => setForm({ ...form, senderNumber: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="senderName">Nom du titulaire (si disponible)</label>
+              <input
+                id="senderName"
+                className="input"
+                placeholder="Nom du compte expéditeur"
+                value={form.senderName}
+                onChange={(e) => setForm({ ...form, senderName: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="txRef">Référence de transaction Mobile Money</label>
+              <input
+                id="txRef"
+                required
+                minLength={3}
+                className="input font-mono"
+                placeholder="Ex. MP241215.1432.A12345"
+                value={form.transactionReference}
+                onChange={(e) => setForm({ ...form, transactionReference: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="paidAt">Date et heure du paiement</label>
+              <input
+                id="paidAt"
+                type="datetime-local"
+                required
+                className="input"
+                value={form.paidAt}
+                onChange={(e) => setForm({ ...form, paidAt: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="declaredAmount">Montant envoyé ({order.fiatCurrency})</label>
+              <input
+                id="declaredAmount"
+                required
+                inputMode="decimal"
+                className="input"
+                value={form.declaredAmount}
+                onChange={(e) => setForm({ ...form, declaredAmount: e.target.value.replace(/[^\d.]/g, "") })}
+              />
+            </div>
+          </div>
+
+          {/* Upload + aperçu */}
+          <div>
+            <label className="label" htmlFor="proof">Capture d&apos;écran du justificatif</label>
+            <input
+              id="proof"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="input"
+              onChange={(e) => onFileChange(e.target.files?.[0] ?? null)}
+            />
+            <p className="mt-1 text-xs text-slate-500">Formats : JPG, JPEG, PNG, WEBP · 5 Mo maximum</p>
+            {proofPreview && (
+              <div className="mt-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={proofPreview}
+                  alt="Aperçu du justificatif"
+                  className="max-h-64 rounded-xl border border-slate-200 object-contain"
+                />
+              </div>
+            )}
+          </div>
+
+          <label className="flex cursor-pointer items-start gap-2 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4"
+              checked={form.confirm}
+              onChange={(e) => setForm({ ...form, confirm: e.target.checked })}
+            />
+            Je confirme avoir effectué ce paiement et certifie que les informations fournies sont
+            exactes.
+          </label>
+
+          <div className="flex gap-3">
+            <button type="button" onClick={() => setShowProofForm(false)} className="btn-secondary flex-1">
+              Annuler
+            </button>
+            <button type="submit" disabled={sending} className="btn-primary flex-1">
+              {sending && <Spinner className="h-4 w-4 text-white" />}
+              Soumettre le justificatif
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* ===== Justificatif déposé ===== */}
+      {detail.submission && (order.status === "PAYMENT_SUBMITTED" || order.status === "PAYMENT_UNDER_REVIEW") && (
+        <div className="card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-bold text-navy-900">Justificatif transmis</h2>
+            <StatusBadge status={order.status} />
+          </div>
+          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+            <div><dt className="text-slate-500">Référence déclarée</dt><dd className="font-mono font-bold">{detail.submission.transactionReference}</dd></div>
+            <div><dt className="text-slate-500">Montant déclaré</dt><dd className="font-bold">{fmtFiat(detail.submission.declaredAmount, detail.submission.currency)}</dd></div>
+            <div><dt className="text-slate-500">Numéro expéditeur</dt><dd className="font-mono">{detail.submission.senderNumber}</dd></div>
+            <div><dt className="text-slate-500">Déposé le</dt><dd>{fmtDate(detail.submission.submittedAt)}</dd></div>
+          </dl>
+          {detail.proofUrl && (
+            <div className="mt-4">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={detail.proofUrl}
+                alt="Justificatif de paiement"
+                className="max-h-72 rounded-xl border border-slate-200 object-contain"
+              />
+            </div>
+          )}
+          {order.status === "PAYMENT_UNDER_REVIEW" && (
+            <p className="mt-4 flex items-center gap-2 rounded-xl bg-cyan-50 p-3 text-sm text-cyan-900">
+              <ShieldAlert size={16} />
+              Vérification en cours — un administrateur contrôle la réception réelle des fonds.
+              {lastHistoryComment ? ` (${lastHistoryComment})` : ""}
+            </p>
+          )}
+          {!showProofForm && canSubmitProof && order.status === "PAYMENT_SUBMITTED" && (
+            <button onClick={() => setShowProofForm(true)} className="btn-secondary mt-4">
+              Remplacer le justificatif (complément demandé)
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* ===== Confirmation ===== */}
+      {order.status === "PAYMENT_RECEIVED" && (
+        <div className="card border-t-4 border-t-emerald-500 p-5 text-center">
+          <CheckCircle2 size={40} className="mx-auto text-emerald-500" />
+          <h2 className="mt-3 text-lg font-bold text-navy-900">Paiement confirmé ✓</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Nous avons bien reçu {fmtFiat(order.totalFiatAmount, order.fiatCurrency)}.
+            Le transfert de {fmtCrypto(order.cryptoReceived, symbol)} va être exécuté par notre équipe.
+          </p>
+        </div>
+      )}
+
+      {/* ===== Transfert crypto ===== */}
+      {(order.status === "CRYPTO_PROCESSING" || order.status === "CRYPTO_BROADCAST" || order.status === "BLOCKCHAIN_CONFIRMING") && (
+        <div className="card border-t-4 border-t-indigo-500 p-5">
+          <h2 className="font-bold text-navy-900">
+            {order.status === "CRYPTO_PROCESSING" ? "Transfert en préparation…" : "Cryptomonnaies envoyées"}
+          </h2>
+          {transfer ? (
+            <dl className="mt-4 space-y-2.5 text-sm">
+              <div className="flex justify-between gap-3"><dt className="text-slate-500">Quantité</dt><dd className="font-bold">{fmtCrypto(transfer.quantity, symbol)}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-slate-500">Destinataire</dt><dd className="max-w-[60%] truncate font-mono text-xs">{transfer.toAddress}</dd></div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-slate-500">Transaction (TXID)</dt>
+                <dd className="flex items-center gap-2">
+                  <a
+                    href={transfer.explorerUrl ?? `https://${detail.network?.explorerBaseUrl ?? ""}${transfer.txid}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1 font-mono text-xs font-bold text-accent-600 hover:underline"
+                  >
+                    {transfer.txid.slice(0, 14)}… <ExternalLink size={12} />
+                  </a>
+                  <CopyButton value={transfer.txid} />
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Confirmations réseau</dt>
+                <dd className="font-bold">
+                  {transfer.confirmations} / {transfer.requiredConfirmations}
+                </dd>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className="h-full rounded-full bg-accent-500 transition-all"
+                  style={{
+                    width: `${Math.min(100, (transfer.confirmations / transfer.requiredConfirmations) * 100)}%`,
+                  }}
+                />
+              </div>
+            </dl>
+          ) : (
+            <p className="mt-3 flex items-center gap-2 text-sm text-slate-600">
+              <Spinner className="h-4 w-4" /> L&apos;opérateur prépare l&apos;envoi sur le réseau {detail.network?.name}.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* ===== Terminée : reçu final ===== */}
+      {order.status === "COMPLETED" && (
+        <div className="card border-t-4 border-t-green-500 p-5" id="receipt">
+          <div className="text-center">
+            <CheckCircle2 size={40} className="mx-auto text-green-500" />
+            <h2 className="mt-3 text-lg font-bold text-navy-900">Transaction terminée ✓</h2>
+          </div>
+          <dl className="mx-auto mt-4 max-w-md space-y-2 text-sm">
+            <div className="flex justify-between"><dt className="text-slate-500">Quantité livrée</dt><dd className="font-bold text-green-700">{fmtCrypto(order.cryptoReceived, symbol)}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-slate-500">Adresse</dt><dd className="max-w-[60%] truncate font-mono text-xs">{order.walletAddress}</dd></div>
+            {transfer && (
+              <>
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-slate-500">Hash transaction</dt>
+                  <dd>
+                    <a href={transfer.explorerUrl ?? "#"} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 font-mono text-xs font-bold text-accent-600 hover:underline">
+                      {transfer.txid.slice(0, 18)}… <ExternalLink size={12} />
+                    </a>
+                  </dd>
+                </div>
+                <div className="flex justify-between"><dt className="text-slate-500">Confirmations</dt><dd className="font-bold">{transfer.confirmations} / {transfer.requiredConfirmations}</dd></div>
+              </>
+            )}
+            <div className="flex justify-between"><dt className="text-slate-500">Montant payé</dt><dd className="font-bold">{fmtFiat(order.totalFiatAmount, order.fiatCurrency)}</dd></div>
+            <div className="flex justify-between"><dt className="text-slate-500">Terminée le</dt><dd>{fmtDate(order.completedAt)}</dd></div>
+          </dl>
+          <button onClick={() => window.print()} className="btn-secondary mx-auto mt-5 flex print:hidden">
+            <FileText size={16} /> Télécharger le reçu (impression PDF)
+          </button>
+        </div>
+      )}
+
+      {/* ===== Rejet / litige ===== */}
+      {order.status === "REJECTED" && (
+        <div className="card border-t-4 border-t-red-500 p-5">
+          <h2 className="font-bold text-red-700">Paiement rejeté</h2>
+          <p className="mt-2 rounded-xl bg-red-50 p-3 text-sm text-red-900">
+            <strong>Motif :</strong> {lastHistoryComment ?? "Voir l'historique"}
+          </p>
+          <p className="mt-3 text-sm text-slate-600">
+            Vous pouvez contester cette décision ou demander un remboursement si vos fonds ont bien
+            été reçus.
+          </p>
+          {!disputeOpen && (
+            <button onClick={() => setDisputeOpen(true)} className="btn-danger mt-4">
+              Contester / ouvrir un litige
+            </button>
+          )}
+        </div>
+      )}
+
+      {order.status === "DISPUTED" && (
+        <div className="card border-t-4 border-t-rose-500 p-5">
+          <h2 className="font-bold text-rose-800">Litige en cours</h2>
+          <p className="mt-2 text-sm text-slate-600">
+            {detail.disputes[0]
+              ? `Motif : ${detail.disputes[0].reason} — notre équipe examine votre dossier.`
+              : lastHistoryComment ?? "Notre équipe examine votre dossier."}
+          </p>
+        </div>
+      )}
+
+      {order.status === "REFUND_PENDING" && (
+        <div className="card border-t-4 border-t-orange-500 p-5">
+          <h2 className="font-bold text-orange-800">Remboursement en cours</h2>
+          <p className="mt-2 text-sm text-slate-600">Votre remboursement est en cours de traitement.</p>
+        </div>
+      )}
+
+      {order.status === "REFUNDED" && (
+        <div className="card border-t-4 border-t-slate-400 p-5">
+          <h2 className="font-bold text-slate-800">Remboursement effectué</h2>
+          <p className="mt-2 text-sm text-slate-600">
+            {detail.refunds[0]?.momoReference
+              ? `Référence Mobile Money : ${detail.refunds[0].momoReference}`
+              : "Votre commande a été remboursée."}
+          </p>
+        </div>
+      )}
+
+      {/* Formulaire litige */}
+      {disputeOpen && (
+        <form onSubmit={submitDispute} className="card space-y-3 border-t-4 border-t-rose-500 p-5">
+          <h2 className="font-bold text-navy-900">Ouvrir un litige</h2>
+          <div>
+            <label className="label" htmlFor="dReason">Motif</label>
+            <input
+              id="dReason"
+              required
+              minLength={3}
+              className="input"
+              placeholder="Paiement non reçu, montant incohérent…"
+              value={dispute.reason}
+              onChange={(e) => setDispute({ ...dispute, reason: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="label" htmlFor="dDesc">Description détaillée</label>
+            <textarea
+              id="dDesc"
+              required
+              minLength={10}
+              rows={4}
+              className="input"
+              placeholder="Décrivez les faits, dates, montants…"
+              value={dispute.description}
+              onChange={(e) => setDispute({ ...dispute, description: e.target.value })}
+            />
+          </div>
+          <div className="flex gap-3">
+            <button type="button" onClick={() => setDisputeOpen(false)} className="btn-secondary flex-1">Annuler</button>
+            <button type="submit" className="btn-danger flex-1">Soumettre le litige</button>
+          </div>
+        </form>
+      )}
+
+      {/* Historique */}
+      <section className="card p-5">
+        <h2 className="font-bold text-navy-900">Historique de la commande</h2>
+        <ol className="mt-4 space-y-4 border-l-2 border-slate-100 pl-4">
+          {detail.history.map((h, i) => (
+            <li key={i} className="relative">
+              <span className="absolute -left-[23px] top-1.5 h-3 w-3 rounded-full border-2 border-white bg-accent-500" />
+              <p className="text-sm font-semibold text-navy-900">
+                {h.fromStatus ? `${STATUS_LABELS[h.fromStatus as OrderStatus] ?? h.fromStatus} → ` : ""}
+                {STATUS_LABELS[h.toStatus as OrderStatus] ?? h.toStatus}
+              </p>
+              <p className="text-xs text-slate-500">
+                {fmtDate(h.createdAt)} · {h.actorRole === "SYSTEM" ? "Système" : h.actorRole}
+              </p>
+              {h.comment && <p className="mt-1 rounded-lg bg-slate-50 p-2 text-xs text-slate-600">{h.comment}</p>}
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
+  );
+}

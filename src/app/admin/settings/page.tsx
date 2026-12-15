@@ -1,0 +1,550 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Settings, KeyRound, Copy, CheckCircle2 } from "lucide-react";
+import { api, RequestError } from "@/lib/api-client";
+import { Alert, LoadingBlock, Spinner, Toast } from "@/components/ui";
+import { setTotpCode } from "@/lib/api-client";
+
+interface SettingsData {
+  settings: Record<string, unknown>;
+  rates: Record<string, { id: string; rate: string; source: string }>;
+  fees: { code: string; name: string; fee_type: string; percentage: string; fixed_amount: string; is_active: boolean }[];
+  paymentAccounts: {
+    id: string;
+    label: string;
+    accountNumber: string;
+    accountHolderName: string;
+    country: string;
+    currency: string;
+    instructions: string | null;
+    isActive: boolean;
+    methodCode: string;
+    methodName: string;
+  }[];
+  paymentMethods: { code: string; name: string }[];
+  networks: { id: string; code: string; name: string; confirmationsRequired: number; isActive: boolean }[];
+}
+
+type Tab = "general" | "rates" | "fees" | "accounts" | "networks" | "2fa";
+
+export default function AdminSettingsPage() {
+  const searchParams = useSearchParams();
+  const [data, setData] = useState<SettingsData | null>(null);
+  const [tab, setTab] = useState<Tab>(searchParams.get("setup2fa") ? "2fa" : "general");
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // États édition
+  const [general, setGeneral] = useState<Record<string, string>>({});
+  const [rates, setRates] = useState<Record<string, string>>({});
+  const [fees, setFees] = useState<Record<string, string>>({});
+  const [newAccount, setNewAccount] = useState({
+    methodCode: "MTN_MOMO",
+    label: "",
+    accountNumber: "",
+    accountHolderName: "MG Exchange Ltd",
+    country: "RW",
+    currency: "RWF",
+    instructions: "",
+  });
+
+  // 2FA
+  const [setup, setSetup] = useState<{ secret: string; otpauth: string } | null>(null);
+  const [totpCode, setTotpCodeLocal] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  const load = useCallback(() => {
+    api
+      .get<SettingsData>("/api/admin/settings")
+      .then((d) => {
+        setData(d);
+        const g: Record<string, string> = {};
+        for (const k of ["payment_deadline_minutes", "min_order_fiat", "max_order_fiat", "kyc_required_above_fiat", "support_email"]) {
+          g[k] = String(d.settings[k] ?? "");
+        }
+        setGeneral(g);
+        const r: Record<string, string> = {};
+        for (const [k, v] of Object.entries(d.rates)) r[k] = v.rate;
+        setRates(r);
+        const f: Record<string, string> = {};
+        for (const fee of d.fees) f[fee.code] = fee.percentage;
+        setFees(f);
+      })
+      .catch((e) => setError(e instanceof RequestError ? e.message : "Chargement impossible"));
+  }, []);
+
+  useEffect(load, [load]);
+
+  async function save(body: Record<string, unknown>, msg: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.put("/api/admin/settings", body);
+      setToast(msg);
+      load();
+    } catch (e) {
+      setError(e instanceof RequestError ? e.message : "Enregistrement impossible");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function start2fa() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.post<{ secret: string; otpauth: string }>("/api/admin/2fa/setup");
+      setSetup(r);
+    } catch (e) {
+      setError(e instanceof RequestError ? e.message : "Initialisation impossible");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function enable2fa(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post("/api/admin/2fa/enable", { code: totpCode });
+      setTotpCode(totpCode);
+      setSetup(null);
+      setToast("2FA activée ✓");
+      load();
+    } catch (err) {
+      setError(err instanceof RequestError ? err.message : "Activation impossible");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!data && !error) return <LoadingBlock label="Chargement des paramètres…" />;
+
+  const TABS: { id: Tab; label: string }[] = [
+    { id: "general", label: "Général" },
+    { id: "rates", label: "Taux de change" },
+    { id: "fees", label: "Frais" },
+    { id: "accounts", label: "Comptes Mobile Money" },
+    { id: "networks", label: "Réseaux" },
+    { id: "2fa", label: "Sécurité (2FA)" },
+  ];
+
+  return (
+    <div className="space-y-5">
+      <Toast message={toast} onClose={() => setToast(null)} />
+      <div className="flex items-center gap-3">
+        <Settings size={26} className="text-accent-600" />
+        <div>
+          <h1 className="text-2xl font-black text-navy-900">Paramètres</h1>
+          <p className="text-sm text-slate-500">Taux, frais, comptes bénéficiaires, réseaux, sécurité.</p>
+        </div>
+      </div>
+
+      {error && <Alert kind="error">{error}</Alert>}
+
+      <div className="flex flex-wrap gap-1.5">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold ${
+              tab === t.id ? "bg-navy-800 text-white" : "border border-slate-200 bg-white text-slate-600"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* ===== Général ===== */}
+      {tab === "general" && data && (
+        <div className="card space-y-4 p-5">
+          <h2 className="font-bold text-navy-900">Paramètres généraux</h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="label">Délai de paiement (minutes)</label>
+              <input
+                className="input"
+                type="number"
+                min={5}
+                value={general.payment_deadline_minutes ?? ""}
+                onChange={(e) => setGeneral({ ...general, payment_deadline_minutes: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label">Email du support</label>
+              <input
+                className="input"
+                value={general.support_email ?? ""}
+                onChange={(e) => setGeneral({ ...general, support_email: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label">Ordre minimum (RWF)</label>
+              <input
+                className="input"
+                value={general.min_order_fiat ?? ""}
+                onChange={(e) => setGeneral({ ...general, min_order_fiat: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label">Ordre maximum (RWF)</label>
+              <input
+                className="input"
+                value={general.max_order_fiat ?? ""}
+                onChange={(e) => setGeneral({ ...general, max_order_fiat: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label">KYC obligatoire au-delà de (RWF)</label>
+              <input
+                className="input"
+                value={general.kyc_required_above_fiat ?? ""}
+                onChange={(e) => setGeneral({ ...general, kyc_required_above_fiat: e.target.value })}
+              />
+            </div>
+          </div>
+          <p className="rounded-xl bg-orange-50 p-3 text-xs text-orange-800">
+            Mode démonstration : {String(data.settings["demo_mode"]) === "true" ? "ACTIF — données fictives marquées" : "désactivé"}
+          </p>
+          <button
+            disabled={busy}
+            onClick={() =>
+              save(
+                {
+                  general: {
+                    paymentDeadlineMinutes: Number(general.payment_deadline_minutes),
+                    minOrderFiat: general.min_order_fiat,
+                    maxOrderFiat: general.max_order_fiat,
+                    kycRequiredAboveFiat: general.kyc_required_above_fiat,
+                    supportEmail: general.support_email,
+                  },
+                },
+                "Paramètres enregistrés",
+              )
+            }
+            className="btn-primary"
+          >
+            {busy ? <Spinner className="h-4 w-4 text-white" /> : null} Enregistrer
+          </button>
+        </div>
+      )}
+
+      {/* ===== Taux ===== */}
+      {tab === "rates" && data && (
+        <div className="card space-y-4 p-5">
+          <h2 className="font-bold text-navy-900">Taux de change (RWF)</h2>
+          <p className="text-xs text-slate-500">
+            Le taux est figé sur chaque commande au moment de sa création. La mise à jour clôture
+            l&apos;ancien taux et ouvre le nouveau (historique conservé).
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {Object.entries(data.rates).map(([key]) => (
+              <div key={key} className="flex items-center gap-2">
+                <span className="w-24 shrink-0 text-sm font-bold text-navy-900">{key}</span>
+                <input
+                  className="input"
+                  value={rates[key] ?? ""}
+                  onChange={(e) => setRates({ ...rates, [key]: e.target.value })}
+                />
+              </div>
+            ))}
+          </div>
+          <button
+            disabled={busy}
+            onClick={() =>
+              save(
+                {
+                  rates: Object.entries(rates).map(([key, rate]) => {
+                    const [cryptoSymbol, currency] = key.split("/");
+                    return { cryptoSymbol, rate, currency };
+                  }),
+                },
+                "Taux mis à jour",
+              )
+            }
+            className="btn-primary"
+          >
+            {busy ? <Spinner className="h-4 w-4 text-white" /> : null} Mettre à jour les taux
+          </button>
+        </div>
+      )}
+
+      {/* ===== Frais ===== */}
+      {tab === "fees" && data && (
+        <div className="card space-y-4 p-5">
+          <h2 className="font-bold text-navy-900">Frais</h2>
+          <div className="space-y-3">
+            {data.fees.map((f) => (
+              <div key={f.code} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-100 p-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-navy-900">{f.name}</p>
+                  <p className="text-xs text-slate-400">{f.code} · {f.fee_type}</p>
+                </div>
+                {f.fee_type !== "FIXED" ? (
+                  <div className="flex items-center gap-1">
+                    <input
+                      className="input w-24"
+                      value={fees[f.code] ?? f.percentage}
+                      onChange={(e) => setFees({ ...fees, [f.code]: e.target.value })}
+                    />
+                    <span className="text-sm font-bold text-slate-500">%</span>
+                  </div>
+                ) : (
+                  <span className="text-sm font-bold">{f.fixed_amount} RWF</span>
+                )}
+                <span className={`text-xs font-semibold ${f.is_active ? "text-emerald-600" : "text-slate-400"}`}>
+                  {f.is_active ? "Actif" : "Inactif"}
+                </span>
+              </div>
+            ))}
+          </div>
+          <button
+            disabled={busy}
+            onClick={() =>
+              save(
+                {
+                  fees: Object.entries(fees).map(([code, percentage]) => ({ code, percentage })),
+                },
+                "Frais enregistrés",
+              )
+            }
+            className="btn-primary"
+          >
+            {busy ? <Spinner className="h-4 w-4 text-white" /> : null} Enregistrer les frais
+          </button>
+        </div>
+      )}
+
+      {/* ===== Comptes Mobile Money ===== */}
+      {tab === "accounts" && data && (
+        <div className="space-y-4">
+          <div className="card overflow-hidden">
+            <div className="border-b border-slate-100 px-5 py-3.5 font-bold text-navy-900">
+              Comptes bénéficiaires (configurables)
+            </div>
+            <ul className="divide-y divide-slate-100">
+              {data.paymentAccounts.map((a) => (
+                <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+                  <div>
+                    <p className="text-sm font-bold text-navy-900">
+                      {a.methodName} — {a.label}
+                    </p>
+                    <p className="font-mono text-sm text-slate-600">{a.accountNumber}</p>
+                    <p className="text-xs text-slate-400">
+                      {a.accountHolderName} · {a.country}/{a.currency}
+                    </p>
+                  </div>
+                  <span className={`text-xs font-semibold ${a.isActive ? "text-emerald-600" : "text-slate-400"}`}>
+                    {a.isActive ? "Actif" : "Inactif"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              save({ paymentAccounts: [{ ...newAccount, isActive: true }] }, "Compte ajouté").then(() =>
+                setNewAccount({ ...newAccount, label: "", accountNumber: "", instructions: "" }),
+              );
+            }}
+            className="card space-y-3 p-5"
+          >
+            <h3 className="font-bold text-navy-900">Ajouter un compte</h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <select
+                className="input"
+                value={newAccount.methodCode}
+                onChange={(e) => setNewAccount({ ...newAccount, methodCode: e.target.value })}
+              >
+                {data.paymentMethods.map((m) => (
+                  <option key={m.code} value={m.code}>{m.name}</option>
+                ))}
+              </select>
+              <input
+                className="input"
+                placeholder="Libellé (ex. MTN MoMo — Compte 2)"
+                required
+                value={newAccount.label}
+                onChange={(e) => setNewAccount({ ...newAccount, label: e.target.value })}
+              />
+              <input
+                className="input font-mono"
+                placeholder="Numéro Mobile Money"
+                required
+                value={newAccount.accountNumber}
+                onChange={(e) => setNewAccount({ ...newAccount, accountNumber: e.target.value })}
+              />
+              <input
+                className="input"
+                placeholder="Nom du bénéficiaire"
+                required
+                value={newAccount.accountHolderName}
+                onChange={(e) => setNewAccount({ ...newAccount, accountHolderName: e.target.value })}
+              />
+              <select
+                className="input"
+                value={newAccount.country}
+                onChange={(e) => setNewAccount({ ...newAccount, country: e.target.value })}
+              >
+                {["RW", "KE", "TZ", "UG", "CD", "GH", "CI", "SN"].map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+              <select
+                className="input"
+                value={newAccount.currency}
+                onChange={(e) => setNewAccount({ ...newAccount, currency: e.target.value })}
+              >
+                {["RWF", "KES", "TZS", "UGX", "GHS", "XAF", "XOF"].map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+            <textarea
+              className="input"
+              rows={2}
+              placeholder="Instructions affichées au client…"
+              value={newAccount.instructions}
+              onChange={(e) => setNewAccount({ ...newAccount, instructions: e.target.value })}
+            />
+            <button type="submit" disabled={busy} className="btn-primary">
+              {busy ? <Spinner className="h-4 w-4 text-white" /> : null} Ajouter
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* ===== Réseaux ===== */}
+      {tab === "networks" && data && (
+        <div className="card space-y-3 p-5">
+          <h2 className="font-bold text-navy-900">Réseaux blockchain</h2>
+          <p className="text-xs text-slate-500">
+            Nombre de confirmations requis avant clôture automatique d&apos;une commande.
+          </p>
+          <div className="space-y-2">
+            {data.networks.map((n) => (
+              <div key={n.code} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-100 p-3">
+                <span className="w-24 text-sm font-bold text-navy-900">{n.code}</span>
+                <span className="flex-1 text-xs text-slate-500">{n.name}</span>
+                <label className="flex items-center gap-1.5 text-xs text-slate-600">
+                  Confirmations :
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    className="input w-20"
+                    value={n.confirmationsRequired}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      const next = data.networks.map((x) =>
+                        x.code === n.code ? { ...x, confirmationsRequired: v } : x,
+                      );
+                      setData({ ...data, networks: next });
+                    }}
+                  />
+                </label>
+                <span className={`text-xs font-semibold ${n.isActive ? "text-emerald-600" : "text-slate-400"}`}>
+                  {n.isActive ? "Actif" : "Inactif"}
+                </span>
+              </div>
+            ))}
+          </div>
+          <button
+            disabled={busy}
+            onClick={() =>
+              save(
+                {
+                  networks: data.networks.map((n) => ({
+                    code: n.code,
+                    confirmationsRequired: n.confirmationsRequired,
+                    isActive: n.isActive,
+                  })),
+                },
+                "Réseaux mis à jour",
+              )
+            }
+            className="btn-primary"
+          >
+            {busy ? <Spinner className="h-4 w-4 text-white" /> : null} Enregistrer
+          </button>
+        </div>
+      )}
+
+      {/* ===== 2FA ===== */}
+      {tab === "2fa" && (
+        <div className="card max-w-xl space-y-4 p-5">
+          <h2 className="flex items-center gap-2 font-bold text-navy-900">
+            <KeyRound size={18} /> Authentification à deux facteurs (TOTP)
+          </h2>
+          <p className="text-sm text-slate-600">
+            Obligatoire pour toutes les actions sensibles du back-office (validation de paiement,
+            envois crypto, paramètres, remboursements).
+          </p>
+
+          {!setup ? (
+            <div className="space-y-3">
+              <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
+                Étape 1 : générez un secret et ajoutez-le dans votre application (Google
+                Authenticator, Authy, 1Password…).
+              </p>
+              <button onClick={start2fa} disabled={busy} className="btn-primary">
+                {busy ? <Spinner className="h-4 w-4 text-white" /> : null} Générer le secret TOTP
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-accent-200 bg-accent-50/50 p-4">
+                <p className="text-xs font-bold uppercase tracking-wide text-accent-700">
+                  Étape 2 — ajoutez ce secret à votre application
+                </p>
+                <div className="mt-2 flex items-center gap-2">
+                  <code className="flex-1 break-all font-mono text-sm font-bold text-navy-900">
+                    {setup.secret}
+                  </code>
+                  <button
+                    onClick={() => {
+                      navigator.clipboard.writeText(setup.secret);
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 2000);
+                    }}
+                    className="btn-secondary px-2.5 py-1.5 text-xs"
+                  >
+                    {copied ? <CheckCircle2 size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                  </button>
+                </div>
+                <p className="mt-2 break-all font-mono text-[10px] text-slate-500">{setup.otpauth}</p>
+              </div>
+              <form onSubmit={enable2fa} className="space-y-3">
+                <div>
+                  <label className="label">Étape 3 — code à 6 chiffres</label>
+                  <input
+                    className="input text-center font-mono text-lg tracking-[0.4em]"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={totpCode}
+                    onChange={(e) => setTotpCodeLocal(e.target.value.replace(/\D/g, ""))}
+                    placeholder="••••••"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy || totpCode.length !== 6}
+                  className="btn-primary w-full"
+                >
+                  {busy ? <Spinner className="h-4 w-4 text-white" /> : null} Activer la 2FA
+                </button>
+              </form>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

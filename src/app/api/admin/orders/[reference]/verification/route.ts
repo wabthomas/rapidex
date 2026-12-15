@@ -1,0 +1,62 @@
+import { z } from "zod";
+import { apiHandler, readJson } from "@/lib/api/http";
+import { adminGuard } from "@/lib/api/admin-guard";
+import { recordVerification, type VerificationAction } from "@/lib/services/verification";
+import { assertPermission } from "@/lib/services/authz";
+import type { PaymentDecision, VerificationLevel } from "@/lib/services/verification-types";
+
+const schema = z.object({
+  action: z.enum(["confirm", "reject", "request_info", "flag_anomaly"]),
+  level: z.enum(["DOCUMENTARY", "FINANCIAL"]),
+  decision: z.enum([
+    "CONFIRMED",
+    "NOT_FOUND",
+    "AMOUNT_MISMATCH",
+    "INCONSISTENT",
+    "SUSPICIOUS",
+    "DUPLICATE",
+    "INFO_REQUESTED",
+    "REJECTED",
+  ]),
+  justification: z.string().trim().min(5, "Justification obligatoire").max(2000),
+  amountReceived: z.string().trim().regex(/^\d+(\.\d{1,2})?$/).optional(),
+  verifiedReference: z.string().trim().min(3).max(60).optional(),
+});
+
+const ACTION_PERMISSION: Record<VerificationAction, string> = {
+  confirm: "payments.confirm",
+  reject: "payments.decide",
+  request_info: "payments.decide",
+  flag_anomaly: "disputes.manage",
+};
+
+/**
+ * POST /api/admin/orders/[reference]/verification — décision de vérification
+ * (niveau documentaire et/ou financier) avec justification obligatoire.
+ */
+export async function POST(req: Request, ctx: { params: Promise<{ reference: string }> }) {
+  return apiHandler(async () => {
+    const body = await readJson(req);
+    const input = schema.parse(body);
+
+    // Permission + TOTP exigés (mutate)
+    const { actor, ctx: adminCtx } = await adminGuard(req, {
+      permission: ACTION_PERMISSION[input.action],
+      mutate: true,
+    });
+
+    await recordVerification({
+      ctx: adminCtx,
+      actor,
+      reference: ctx.params ? (await ctx.params).reference.toUpperCase() : "",
+      action: input.action as VerificationAction,
+      level: input.level as VerificationLevel,
+      decision: input.decision as PaymentDecision,
+      justification: input.justification,
+      amountReceived: input.amountReceived,
+      verifiedReference: input.verifiedReference,
+    });
+
+    return { success: true };
+  });
+}

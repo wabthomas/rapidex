@@ -1,0 +1,160 @@
+# MG-Exchange — Schéma de base de données
+
+> Source de vérité : `supabase/migrations/0001…0005*.sql` (appliquées sur le projet
+> Supabase `mg-exchange`, Postgres 17). Ce document décrit le schéma **MVP** —
+> 32 tables publiques, conçu pour évoluer vers l'automatisation (paiements,
+> vérification, transferts blockchain) sans rupture.
+
+---
+
+## 1. Vue d'ensemble
+
+```
+IDENTITÉ          CATALOGUE & PRIX           COMMANDES                PAIEMENTS
+──────────        ─────────────────          ────────────────         ─────────────────────
+auth.users   →    cryptocurrencies           exchange_orders     ←    payment_accounts
+public.users      blockchain_networks            │  │  │              payment_methods
+user_profiles     crypto_networks                │  │  │              payment_submissions
+admin_users       exchange_rates                 │  │  └──→ payment_verifications
+roles             fees                           │  │       payment_claims (anti-doublon)
+permissions       settings                       │  └──────→ order_status_histories
+identity_verifications                          │
+                                                ├────────→ crypto_transfers
+EXÉCUTION / FINANCES                             │              └── blockchain_transactions
+───────────────────                              │
+blockchain_tx_status (enum)                      └────────→ disputes / refunds
+ledger_accounts                                  notifications
+ledger_entries (partie double, équilibrée)       audit_logs
+```
+
+---
+
+## 2. Énumérations (types Postgres)
+
+| Type | Valeurs |
+|---|---|
+| `order_status` | `DRAFT, PAYMENT_PENDING, PAYMENT_SUBMITTED, PAYMENT_UNDER_REVIEW, PAYMENT_RECEIVED, CRYPTO_PROCESSING, CRYPTO_BROADCAST, BLOCKCHAIN_CONFIRMING, COMPLETED, REJECTED, DISPUTED, REFUND_PENDING, REFUNDED` (13) |
+| `order_side` | `BUY, SELL` (SELL réservé à une phase future) |
+| `payment_decision` | `CONFIRMED, NOT_FOUND, AMOUNT_MISMATCH, INCONSISTENT, SUSPICIOUS, DUPLICATE, INFO_REQUESTED, REJECTED` |
+| `verification_level` | `DOCUMENTARY, FINANCIAL` |
+| `submission_status` | `PENDING, UNDER_REVIEW, ACCEPTED, REJECTED, SUPERSEDED` |
+| `kyc_status` | `NOT_REQUIRED, PENDING, APPROVED, REJECTED` |
+| `transfer_status` | `PENDING, BROADCAST, CONFIRMED, FAILED` |
+| `blockchain_tx_status` | `SEEN, CONFIRMING, CONFIRMED, FAILED, DROPPED` |
+| `dispute_status` | `OPEN, UNDER_REVIEW, RESOLVED, REJECTED` |
+| `refund_status` | `PENDING, APPROVED, REJECTED, COMPLETED` |
+| `user_status` | `ACTIVE, SUSPENDED, CLOSED` |
+| `ledger_direction` / `ledger_account_type` | `DEBIT, CREDIT` / `ASSET, LIABILITY, EQUITY, INCOME, EXPENSE` |
+
+---
+
+## 3. Tables d'identité et de rôle
+
+| Table | Rôle | Points clés |
+|---|---|---|
+| `auth.users` | Auth Supabase (managed) | Email/mot de passe, sessions, refresh tokens (rotation + réutilisation 10 s) |
+| `users` | Profil applicatif | FK `auth.users.id` ; `kyc_status`, `status` (suspension), index `lower(email)` unique |
+| `user_profiles` | Préférences | Langue (`fr/en/sw`), devise (`RWF`), ville, avatar |
+| `admin_users` | Comptes admin | `auth_user_id` unique, `role_id` → roles, `totp_enabled`, `totp_secret_enc` (AES-256-GCM, jamais en clair) |
+| `roles` | Rôles RBAC | `ADMIN`, `OPERATOR`, `SUPERVISOR` (seed 0004) |
+| `permissions` | 22 permissions | `orders.read`, `payments.confirm`, `payments.decide`, `transfers.execute`, `settings.manage`, `users.manage`, `kyc.review`, `audit.read`… |
+| `role_permissions` | Matrice rôle↔permission | Référence de la RBAC appliquée par `adminGuard` |
+| `identity_verifications` | KYC | 1 dossier `PENDING` max par utilisateur (index partiel unique), chemins fichiers dans le bucket privé `kyc-documents` |
+
+## 4. Catalogue et tarification
+
+| Table | Rôle |
+|---|---|
+| `cryptocurrencies` | `symbol` unique (USDT, BTC, ETH…), `decimals`, bornes de commande, `is_active`, `sort_order` |
+| `blockchain_networks` | `code` unique (BTC, TRON, ETH, BSC, POLYGON, ARBITRUM, OPTIMISM, SOL), `chain_type`, `explorer_base_url`, `confirmations_required` |
+| `crypto_networks` | Lien crypto↔network (+ `contract_address` pour les tokens), bornes de transfert, `unique(crypto_id, network_id)` |
+| `exchange_rates` | Taux par crypto×devise (`quote_currency`), `rate`, `valid_from`/`valid_to`, `is_active` — taux actif = plus récent validé |
+| `fees` | `fee_type` (`PERCENTAGE/FIXED/HYBRID`), `value`, `min_amount`, `max_amount` — appliqués par la lib `pricing.ts` |
+| `settings` | 9 paires clé/valeur (délai de paiement, confirmations requises, KYC au-dessus de…, min/max) |
+
+## 5. Commandes (cœur du domaine)
+
+### `exchange_orders`
+- `reference` : **`MGX-` + 12 hex aléatoires**, générée par trigger `trg_order_reference` (`generate_order_reference()`), `unique`, non prédictible.
+- Montants : `crypto_amount`, `crypto_received` (arrondi décimal exact), `rate`, `fee_amount`, `total_fiat_amount` — `numeric`, jamais de `float`.
+- `wallet_address` + `wallet_address_confirmed` (confirmation explicite du client avant instructions de paiement).
+- `status` : machine à états validée par trigger (§6), `payment_deadline`, `received_at`, `completed_at`, `locked_at`.
+- `metadata jsonb` : marqueur `demo` pour le jeu de démonstration, extensions futures.
+- Index : `(user_id, created_at desc)`, `(status, created_at desc)`, `(reference)`.
+
+### `order_status_transitions` (29 lignes, seed 0004)
+Table **data-driven** des transitions : `(from_status, to_status, permission_code, requires_comment, is_system)`.
+Exemples :
+- `PAYMENT_UNDER_REVIEW → PAYMENT_RECEIVED` : permission `payments.confirm`, commentaire **obligatoire**.
+- `CRYPTO_BROADCAST → BLOCKCHAIN_CONFIRMING` : système.
+- Toute décision admin exige `requires_comment = true`.
+
+### `order_status_histories`
+Historisation **automatique** (trigger `AFTER UPDATE OF status`) : `from_status`, `to_status`, `actor_id`, `actor_role`, `comment`, `created_at`. Aucun changement de statut silencieux.
+
+## 6. Triggers de garantie métier
+
+| Trigger / fonction | Effet |
+|---|---|
+| `check_order_transition()` (BEFORE UPDATE) | Refuse toute transition absente de `order_status_transitions` ; exige le commentaire si requis ; vérifie les préconditions (paiement confirmé avant crypto, etc.) via GUC `app.actor_id/role/status_comment` positionnés par le RPC |
+| `app_set_order_status(order_id, target, actor_id, role, comment)` | **Seul** chemin de changement de statut (grant `service_role`) — atomicité + historisation dans une transaction |
+| `log_order_status_history()` | Écrit l'historique à chaque changement |
+| `prevent_post_validation_mutation()` | Verrouille les champs financiers depuis `PAYMENT_RECEIVED` : **jamais de modification silencieuse après validation** |
+| `trg_generate_order_reference` | Référence `MGX-` aléatoire si absente |
+| `check_ledger_balanced()` | Chaque `ledger_group` doit être équilibré (Σ DEBIT = Σ CREDIT) — sinon `RAISE EXCEPTION` |
+
+## 7. Paiements (parcours semi-manuel)
+
+| Table | Rôle |
+|---|---|
+| `payment_methods` | 5 méthodes seed (MTN MoMo, Airtel Money, M-Pesa, Expresso, Moov) — opérateur, devise, pays |
+| `payment_accounts` | Comptes bénéficiaires **configurables par l'admin** (numéro, titulaire, instructions, actif) |
+| `payment_submissions` | Déclaration client : expéditeur, référence MoMo, `paid_at`, montant déclaré, devise, `confirmation_declared = true` (déclaration obligatoire), statut |
+| `payment_proofs` | Capture écran : `path` (bucket privé `payment-proofs`), `sha256` (**détection de doublon de fichier**), MIME autorisé (JPEG/PNG/WEBP), taille ≤ 5 Mo, signature binaire vérifiée |
+| `payment_verifications` | **Double validation admin** : `level` (`DOCUMENTARY`/`FINANCIAL`), `decision` (8 issues), `justification` obligatoire, `amount_received`, `verified_reference`, `verified_by`, `created_at` |
+| `payment_claims` | **Anti-réutilisation de référence MoMo** : `reference_norm` **unique** — une référence de paiement ne peut être réclamée qu'une seule fois sur toute la plateforme |
+
+## 8. Exécution crypto
+
+| Table | Rôle |
+|---|---|
+| `crypto_transfers` | Saisie opérateur : `txid` (8–128, `txid_norm` unique → pas de réutilisation inter-ordres), `from_address`, `to_address` (doit être l'adresse de la commande), `quantity` (= `crypto_received`), `sent_by`, `confirmations`/`required_confirmations`, `proof_path` |
+| `blockchain_transactions` | Suivi on-chain : `status` (`SEEN→CONFIRMING→CONFIRMED`), `explorer_url`, confirmations — **aucune clé privée stockée** |
+| Index partiels | 1 seul transfert **actif** par commande, 1 seul transfert **confirmé** par commande |
+
+## 9. Litiges, remboursements, notifications, audit
+
+| Table | Rôle |
+|---|---|
+| `disputes` | `order_id`, `opened_by`, `reason`, `status` (`OPEN→UNDER_REVIEW→RESOLVED/REJECTED`), `resolution` **obligatoire** |
+| `refunds` | Montant, devise, motif, `status` (`PENDING→APPROVED/REJECTED→COMPLETED`), `momo_reference` de remboursement, `executed_by` — exécution réservée au superviseur |
+| `notifications` | 12 événements (commande, paiement, crypto, KYC, compte, support) ; canaux `IN_APP`/`EMAIL` ; `read_at` |
+| `audit_logs` | Chaque action admin : `actor_id`, `actor_role`, `action`, `entity_type/entity_id`, `data jsonb`, `ip`, `created_at` — lecture seule pour les admins (`audit.read`) |
+
+## 10. Comptabilité — partie double
+
+| Table | Rôle |
+|---|---|
+| `ledger_accounts` | 6 comptes seed : `1010_MOMO_CASH` (actif), `1100_CRYPTO_INVENTORY`, `2010_CUSTOMER_PAYABLE`, `2015_OVERPAYMENT`, `4010_EXCHANGE_FEES`, `4900_REFUND_CLEARING` |
+| `ledger_entries` | `group_id` (une opération = un groupe), `account_id`, `direction`, `amount`, `currency`, `order_id`, `memo`, `created_at` |
+
+Écritures générées par les services :
+- **Vente (paiement confirmé)** : Dr `1010_MOMO_CASH` (total) / Cr `4010_EXCHANGE_FEES` (frais) / Cr `2010_CUSTOMER_PAYABLE` (total − frais) / Cr `2015` si surpaiement.
+- **Crypto envoyée** : Dr `2010_CUSTOMER_PAYABLE` / Cr `1100_CRYPTO_INVENTORY` (settlement = total − frais, 2 décimales).
+- Tout groupe non équilibré est **rejeté par la base** (contrainte différée).
+
+## 11. Sécurité au niveau base
+
+- **RLS activée sur les 32 tables** (0004) : clients = propres lignes (policies `*_own`), catalogue en lecture publique, écritures admin via `service_role` uniquement.
+- Buckets privés : `payment-proofs`, `kyc-documents` — lecture par policy dossier (chemin contenant l'`auth.uid()`), jamais d'URL publique.
+- `service_role` : seul rôle granté sur `app_set_order_status`.
+- Aucune clé privée blockchain n'existe dans la base ni dans le code.
+
+## 12. Réplication vers le futur (non construit dans le MVP)
+
+- `crypto_transfers.blockchain_transactions` est déjà le point d'ancrage pour un worker
+  de suivi de confirmations (webhook explorateur / polling).
+- `payment_verifications` sépare déjà le niveau documentaire du niveau financier —
+  un moteur de vision/OCR pourra l'alimenter sans changer le schéma.
+- `settings` + `fees` + `exchange_rates` portent tous les paramètres que
+  l'automatisation tarifaire devra lire.
