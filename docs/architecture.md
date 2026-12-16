@@ -167,7 +167,7 @@ Transitions critiques et leurs gardiens :
 |---|---|
 | Authentification sécurisée | Supabase Auth (Argon2 côté Supabase), cookies `httpOnly` via `@supabase/ssr`, rotation de refresh token |
 | Protection brute-force | Rate-limit applicatif table `login_attempts` (5 échecs / 15 min / identifiant) + protections Supabase Auth |
-| 2FA administrateurs | TOTP (RFC 6238) stockage chiffré, obligatoire pour les actions sensibles (`require_2fa` middleware) |
+| 2FA administrateurs | TOTP (RFC 6238) stockage chiffré, obligatoire pour les actions sensibles. Après une première vérification, une session 2FA signée (cookie HttpOnly, 30 min glissantes) évite de ressaisir le code à chaque étape |
 | RBAC | `roles` → `role_permissions` → `permissions` ; vérifié côté serveur sur chaque route admin |
 | Validation fichiers | Types mimes autorisés (JPG/PNG/WEBP), signature binaire vérifiée, taille max 5 Mo, nom randomisé |
 | Stockage privé | Bucket `payment-proofs` en privé, lecture par **URL signée** (durée courte) réservée au propriétaire/admin |

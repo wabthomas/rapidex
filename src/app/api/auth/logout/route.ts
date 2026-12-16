@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { apiHandler } from "@/lib/api/http";
 import { logAudit, requestMeta } from "@/lib/services/audit";
+import { clearTwofaSession } from "@/lib/services/authz";
 
 /** POST /api/auth/logout */
 export async function POST(req: Request) {
@@ -10,6 +11,7 @@ export async function POST(req: Request) {
       data: { user },
     } = await supabase.auth.getUser();
     await supabase.auth.signOut();
+    await clearTwofaSession();
     if (user) {
       const meta = requestMeta(req);
       await logAudit({
