@@ -5,6 +5,8 @@ import { recordVerification, type VerificationAction } from "@/lib/services/veri
 import { assertPermission } from "@/lib/services/authz";
 import type { PaymentDecision, VerificationLevel } from "@/lib/services/verification-types";
 
+const emptyToUndef = (v: unknown) => (v === "" || v === null ? undefined : v);
+
 const schema = z.object({
   action: z.enum(["confirm", "reject", "request_info", "flag_anomaly"]),
   level: z.enum(["DOCUMENTARY", "FINANCIAL"]),
@@ -18,9 +20,15 @@ const schema = z.object({
     "INFO_REQUESTED",
     "REJECTED",
   ]),
-  justification: z.string().trim().min(5, "Justification obligatoire").max(2000),
-  amountReceived: z.string().trim().regex(/^\d+(\.\d{1,2})?$/).optional(),
-  verifiedReference: z.string().trim().min(3).max(60).optional(),
+  justification: z.string().trim().min(5, "Justification obligatoire (min. 5 caractères)").max(2000),
+  amountReceived: z.preprocess(
+    emptyToUndef,
+    z.coerce.string().trim().regex(/^\d+(\.\d{1,2})?$/, "Montant reçu invalide (2 décimales max)").optional(),
+  ),
+  verifiedReference: z.preprocess(
+    emptyToUndef,
+    z.string().trim().min(3, "Référence vérifiée trop courte (min. 3 caractères)").max(60).optional(),
+  ),
 });
 
 const ACTION_PERMISSION: Record<VerificationAction, string> = {

@@ -89,12 +89,12 @@ export default function AdminOrderDossierPage() {
     try {
       const dossier = await apiClient.get<Dossier>(`/api/admin/orders/${reference}`);
       setD(dossier);
-      setAmountReceived(dossier.order.totalFiatAmount);
+      setAmountReceived(String(dossier.order.totalFiatAmount ?? ""));
       setVerifiedRef(dossier.submission?.transactionReference ?? "");
       setTransferForm((f) => ({
         ...f,
         toAddress: dossier.order.walletAddress,
-        quantity: dossier.order.cryptoReceived,
+        quantity: String(dossier.order.cryptoReceived ?? ""),
       }));
     } catch (e) {
       setError(e instanceof RE ? e.message : "Dossier introuvable");
@@ -422,9 +422,9 @@ export default function AdminOrderDossierPage() {
                         action,
                         level,
                         decision,
-                        justification,
-                        amountReceived: action === "confirm" ? amountReceived : undefined,
-                        verifiedReference: action === "confirm" ? verifiedRef : undefined,
+                        justification: justification.trim(),
+                        amountReceived: action === "confirm" ? String(amountReceived).replace(",", ".").trim() : undefined,
+                        verifiedReference: action === "confirm" && verifiedRef.trim() ? verifiedRef.trim() : undefined,
                       }),
                     "Décision enregistrée",
                   )
@@ -508,7 +508,11 @@ export default function AdminOrderDossierPage() {
                 disabled={busy || !transferForm.txid || !transferForm.fromAddress}
                 onClick={() =>
                   act(
-                    () => apiClient.post(`/api/admin/orders/${o.reference}/transfer`, transferForm),
+                    () =>
+                      apiClient.post(`/api/admin/orders/${o.reference}/transfer`, {
+                        ...transferForm,
+                        quantity: String(transferForm.quantity).replace(",", ".").trim(),
+                      }),
                     "Transfert enregistré — crypto diffusée",
                   )
                 }

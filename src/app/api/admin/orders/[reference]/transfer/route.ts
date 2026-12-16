@@ -4,10 +4,10 @@ import { adminGuard } from "@/lib/api/admin-guard";
 import { recordTransfer } from "@/lib/services/transfers";
 
 const schema = z.object({
-  txid: z.string().trim().min(8).max(128),
-  fromAddress: z.string().trim().min(26).max(200),
-  toAddress: z.string().trim().min(26).max(200),
-  quantity: z.string().trim().regex(/^\d+(\.\d{1,18})?$/),
+  txid: z.string().trim().min(8, "TXID trop court (min. 8 caractères)").max(128),
+  fromAddress: z.string().trim().min(26, "Adresse expéditrice invalide").max(200),
+  toAddress: z.string().trim().min(26, "Adresse destinataire invalide").max(200),
+  quantity: z.coerce.string().trim().regex(/^\d+(\.\d{1,18})?$/, "Quantité invalide"),
   sentAt: z.string().datetime().optional(),
 });
 

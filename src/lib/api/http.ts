@@ -8,13 +8,16 @@ export function json(data: unknown, status = 200): Response {
 
 export function jsonError(err: unknown): Response {
   if (err instanceof ZodError) {
+    const details = err.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
+    const first = details[0];
+    const hint = first ? (first.path ? `${first.path} : ${first.message}` : first.message) : null;
     return Response.json(
       {
         ok: false,
         error: {
           code: "VALIDATION_ERROR",
-          message: "Données invalides",
-          details: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+          message: hint ? `Données invalides (${hint})` : "Données invalides",
+          details,
         },
       },
       { status: 400 },
