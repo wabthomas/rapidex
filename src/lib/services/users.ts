@@ -36,6 +36,7 @@ export interface ProfileUpdate {
   address?: string;
   dateOfBirth?: string;
   preferredLanguage?: "fr" | "en" | "sw";
+  preferredCurrency?: "RWF" | "USD" | "EUR";
 }
 
 export async function updateProfile(actor: Actor, input: ProfileUpdate): Promise<void> {
@@ -49,6 +50,7 @@ export async function updateProfile(actor: Actor, input: ProfileUpdate): Promise
   if (input.address !== undefined) profilePatch.address = input.address.trim() || null;
   if (input.dateOfBirth !== undefined) profilePatch.date_of_birth = input.dateOfBirth || null;
   if (input.preferredLanguage !== undefined) profilePatch.preferred_language = input.preferredLanguage;
+  if (input.preferredCurrency !== undefined) profilePatch.preferred_currency = input.preferredCurrency;
 
   if (Object.keys(userPatch).length) {
     const { error } = await supabase.from("users").update(userPatch).eq("id", actor.id);

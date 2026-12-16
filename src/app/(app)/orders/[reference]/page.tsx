@@ -517,7 +517,7 @@ export default function OrderDetailPage() {
             </span>
           </div>
 
-          <div className="mt-4 rounded-xl bg-navy-900 p-4 text-white">
+          <div data-theme="dark" className="mt-4 rounded-xl bg-navy-900 p-4 text-white">
             <p className="text-xs uppercase tracking-wide text-slate-500">
               Montant exact à envoyer sur {detail.network?.name}
             </p>
@@ -721,7 +721,7 @@ export default function OrderDetailPage() {
             </span>
           </div>
 
-          <div className="mt-4 rounded-xl bg-navy-900 p-4 text-white">
+          <div data-theme="dark" className="mt-4 rounded-xl bg-navy-900 p-4 text-white">
             <p className="text-xs uppercase tracking-wide text-slate-500">Montant exact à envoyer</p>
             <p className="mt-1 text-3xl font-black text-accent-400">
               {fmtFiat(order.totalFiatAmount, order.fiatCurrency)}

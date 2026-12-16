@@ -8,8 +8,9 @@ const patchSchema = z.object({
   phone: z.string().trim().regex(/^\+?[0-9 ]{7,20}$/).optional(),
   city: z.string().trim().max(80).optional(),
   address: z.string().trim().max(200).optional(),
-  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).optional(),
   preferredLanguage: z.enum(["fr", "en", "sw"]).optional(),
+  preferredCurrency: z.enum(["RWF", "USD", "EUR"]).optional(),
 });
 
 /** GET /api/me — profil + rôle + permissions admin. */

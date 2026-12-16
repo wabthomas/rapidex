@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -11,38 +11,41 @@ import {
   User,
   Bell,
   LogOut,
-  ShieldCheck,
   Wallet,
+  Settings,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { Logo, Spinner, cn } from "@/components/ui";
+import { ClientSettings, type ThemeMode } from "@/components/client-settings";
+import { isAppLang, translate, type AppLang } from "@/lib/i18n";
 
 interface Me {
   user: { full_name: string | null; email: string };
+  profile: { preferred_language?: AppLang | null } | null;
   role: string;
 }
 
 const NAV = [
-  { href: "/dashboard", label: "Accueil", icon: Home },
-  { href: "/markets", label: "Marchés", icon: TrendingUp },
-  { href: "/buy", label: "Acheter", icon: PlusCircle },
-  { href: "/transactions", label: "Transactions", icon: ArrowLeftRight },
-  { href: "/profile", label: "Profil", icon: User },
+  { href: "/dashboard", key: "nav.dashboard", icon: Home },
+  { href: "/markets", key: "nav.markets", icon: TrendingUp },
+  { href: "/buy", key: "nav.buy", icon: PlusCircle },
+  { href: "/transactions", key: "nav.transactions", icon: ArrowLeftRight },
+  { href: "/profile", key: "nav.profile", icon: User },
 ];
 
-/** Barre inférieure mobile : 4 onglets (sans Acheter ni Profil). */
+/** Barre inférieure mobile : 4 onglets de navigation + onglet « Vous ». */
 const MOBILE_NAV = [
-  { href: "/dashboard", label: "Accueil", icon: Home },
-  { href: "/markets", label: "Marchés", icon: TrendingUp },
-  { href: "/portfolio", label: "Actifs", icon: Wallet },
-  { href: "/transactions", label: "Transactions", icon: ArrowLeftRight },
+  { href: "/dashboard", key: "nav.dashboard", icon: Home },
+  { href: "/markets", key: "nav.markets", icon: TrendingUp },
+  { href: "/portfolio", key: "nav.assets", icon: Wallet },
+  { href: "/transactions", key: "nav.transactions", icon: ArrowLeftRight },
 ];
 
 const MORE = [
-  { href: "/portfolio", label: "Portfolio" },
-  { href: "/notifications", label: "Notifications" },
-  { href: "/kyc", label: "Vérification d'identité" },
-  { href: "/support", label: "Assistance & réclamations" },
+  { href: "/portfolio", key: "more.portfolio" },
+  { href: "/notifications", key: "more.notifications" },
+  { href: "/kyc", key: "more.kyc" },
+  { href: "/support", key: "more.support" },
 ];
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -50,33 +53,100 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
   const [unread, setUnread] = useState(0);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [lang, setLang] = useState<AppLang>("fr");
+  const [themeMode, setThemeMode] = useState<ThemeMode>("dark");
+  const [resolvedTheme, setResolvedTheme] = useState<"dark" | "light">("dark");
+
+  const t = (key: string) => translate(lang, key);
+
+  const loadMe = useCallback(() => {
+    api
+      .get<Me>("/api/me")
+      .then((m) => {
+        setMe(m);
+        const serverLang = m.profile?.preferred_language;
+        if (isAppLang(serverLang)) setLang(serverLang);
+      })
+      .catch(() => router.push("/login"));
+  }, [router]);
 
   useEffect(() => {
-    api.get<Me>("/api/me").then(setMe).catch(() => router.push("/login"));
+    loadMe();
     api
       .get<{ unreadCount: number }>("/api/notifications")
       .then((n) => setUnread(n.unreadCount))
       .catch(() => undefined);
-  }, [pathname, router]);
+  }, [pathname, loadMe]);
+
+  // Préférences locales (langue + thème)
+  useEffect(() => {
+    try {
+      const storedLang = localStorage.getItem("mgx_lang");
+      if (isAppLang(storedLang)) setLang(storedLang);
+      const storedTheme = localStorage.getItem("mgx_theme");
+      if (storedTheme === "dark" || storedTheme === "light" || storedTheme === "system") {
+        setThemeMode(storedTheme);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    try {
+      localStorage.setItem("mgx_lang", lang);
+    } catch {
+      /* ignore */
+    }
+  }, [lang]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("mgx_theme", themeMode);
+    } catch {
+      /* ignore */
+    }
+    const media = window.matchMedia("(prefers-color-scheme: light)");
+    const apply = () =>
+      setResolvedTheme(themeMode === "system" ? (media.matches ? "light" : "dark") : themeMode);
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, [themeMode]);
 
   async function logout() {
     await api.post("/api/auth/logout");
+    setSettingsOpen(false);
     router.push("/");
     router.refresh();
   }
 
+  function handleLangChange(next: AppLang) {
+    setLang(next);
+    try {
+      localStorage.setItem("mgx_lang", next);
+    } catch {
+      /* ignore */
+    }
+    document.documentElement.lang = next;
+  }
+
   return (
-    <div className="min-h-screen bg-slate-800/60">
-      {/* Barre latérale desktop */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col bg-navy-900 text-white md:flex">
+    <div className="min-h-screen bg-slate-950 text-slate-200" data-theme={resolvedTheme}>
+      {/* Barre latérale desktop (toujours sombre) */}
+      <aside
+        data-theme="dark"
+        className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col bg-navy-900 text-white md:flex"
+      >
         <div className="flex h-16 items-center px-5">
           <Link href="/dashboard">
             <Logo light />
           </Link>
         </div>
         <nav className="flex-1 space-y-1 px-3 pt-2">
-          {NAV.map(({ href, label, icon: Icon }) => {
+          {NAV.map(({ href, key, icon: Icon }) => {
             const active = pathname === href || pathname.startsWith(href + "/");
             return (
               <Link
@@ -84,16 +154,18 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 href={href}
                 className={cn(
                   "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition",
-                  active ? "bg-accent-500/15 text-accent-400" : "text-slate-300 hover:bg-slate-900/5 hover:text-white",
+                  active
+                    ? "bg-accent-500/15 text-accent-400"
+                    : "text-slate-300 hover:bg-slate-900/5 hover:text-white",
                 )}
               >
                 <Icon size={18} aria-hidden />
-                {label}
+                {t(key)}
               </Link>
             );
           })}
           <div className="my-3 border-t border-white/10" />
-          {MORE.map(({ href, label }) => {
+          {MORE.map(({ href, key }) => {
             const active = pathname.startsWith(href);
             return (
               <Link
@@ -101,10 +173,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 href={href}
                 className={cn(
                   "flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition",
-                  active ? "bg-accent-500/15 text-accent-400" : "text-slate-500 hover:bg-slate-900/5 hover:text-white",
+                  active
+                    ? "bg-accent-500/15 text-accent-400"
+                    : "text-slate-500 hover:bg-slate-900/5 hover:text-white",
                 )}
               >
-                {label === "Notifications" && (
+                {key === "more.notifications" && (
                   <span className="relative">
                     <Bell size={16} aria-hidden />
                     {unread > 0 && (
@@ -114,8 +188,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                     )}
                   </span>
                 )}
-                {label !== "Notifications" && <span className="w-4" aria-hidden />}
-                {label}
+                {key !== "more.notifications" && <span className="w-4" aria-hidden />}
+                {t(key)}
               </Link>
             );
           })}
@@ -124,27 +198,37 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <p className="truncate px-2 text-xs text-slate-500">
             {me?.user.full_name ?? me?.user.email ?? "…"}
           </p>
-          <button onClick={logout} className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-300 hover:bg-slate-900/5 hover:text-white">
-            <LogOut size={16} aria-hidden /> Déconnexion
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-300 hover:bg-slate-900/5 hover:text-white"
+          >
+            <Settings size={16} aria-hidden /> {t("shell.settings")}
+          </button>
+          <button
+            onClick={logout}
+            className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-300 hover:bg-slate-900/5 hover:text-white"
+          >
+            <LogOut size={16} aria-hidden /> {t("shell.logout")}
           </button>
         </div>
       </aside>
 
       {/* Contenu */}
       <div className="md:pl-60">
-        {/* Topbar mobile */}
+        {/* Topbar */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-700 bg-slate-900/95 px-4 backdrop-blur md:h-16">
           <div className="md:hidden">
             <Logo />
           </div>
           <p className="hidden text-sm font-semibold text-slate-50 md:block">
-            {me?.user.full_name ?? "Espace client"}
+            {me?.user.full_name ?? t("shell.client")}
           </p>
           <div className="flex items-center gap-2">
             <Link
               href="/notifications"
               className="relative rounded-lg p-2 text-slate-400 hover:bg-slate-800"
-              aria-label="Notifications"
+              aria-label={t("more.notifications")}
             >
               <Bell size={18} />
               {unread > 0 && (
@@ -152,35 +236,24 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               )}
             </Link>
             <button
-              onClick={() => setMenuOpen((v) => !v)}
+              type="button"
+              onClick={() => setSettingsOpen(true)}
               className="flex h-9 w-9 items-center justify-center rounded-full bg-navy-800 text-xs font-bold text-accent-400"
-              aria-label="Menu"
+              aria-label={t("settings.title")}
+              title={t("settings.title")}
             >
               {(me?.user.full_name ?? "U").slice(0, 1).toUpperCase()}
             </button>
-            {menuOpen && (
-              <div className="absolute right-3 top-14 z-50 w-52 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 py-1 shadow-lg">
-                <Link href="/profile" className="block px-4 py-2.5 text-sm hover:bg-slate-800/60" onClick={() => setMenuOpen(false)}>
-                  Mon profil
-                </Link>
-                <Link href="/support" className="block px-4 py-2.5 text-sm hover:bg-slate-800/60" onClick={() => setMenuOpen(false)}>
-                  Assistance
-                </Link>
-                <button onClick={logout} className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-red-600 hover:bg-red-500/15">
-                  <LogOut size={14} /> Déconnexion
-                </button>
-              </div>
-            )}
           </div>
         </header>
 
         <main className="mx-auto max-w-5xl px-4 pb-24 pt-6 md:pb-10">{children}</main>
       </div>
 
-      {/* Navigation inférieure mobile */}
+      {/* Navigation inférieure mobile (dont onglet « Vous ») */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-700 bg-slate-900 md:hidden">
-        <div className="grid grid-cols-4">
-          {MOBILE_NAV.map(({ href, label, icon: Icon }) => {
+        <div className="grid grid-cols-5">
+          {MOBILE_NAV.map(({ href, key, icon: Icon }) => {
             const active = pathname === href || pathname.startsWith(href + "/");
             return (
               <Link
@@ -192,12 +265,34 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 )}
               >
                 <Icon size={20} aria-hidden />
-                {label}
+                {t(key)}
               </Link>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className={cn(
+              "flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium",
+              settingsOpen ? "text-accent-600" : "text-slate-400",
+            )}
+          >
+            <User size={20} aria-hidden />
+            {t("nav.you")}
+          </button>
         </div>
       </nav>
+
+      <ClientSettings
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        lang={lang}
+        onLangChange={handleLangChange}
+        themeMode={themeMode}
+        onThemeModeChange={setThemeMode}
+        onProfileUpdated={loadMe}
+        onLogout={logout}
+      />
     </div>
   );
 }
