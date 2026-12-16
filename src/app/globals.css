@@ -295,3 +295,62 @@ body {
 .flash-down {
   animation: mgx-flash-down 0.7s ease-out;
 }
+
+/* ================================================================
+   Impression / export PDF (window.print) — facture & reçus
+   Rendu papier : fond blanc, texte sombre, chrome d'appli masqué.
+   ================================================================ */
+@page {
+  size: A4;
+  margin: 15mm 14mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #fff !important;
+  }
+
+  /* Papier : texte lisible, fonds et ombres retirés (évite le noir plein) */
+  *,
+  *::before,
+  *::after {
+    color: #111827 !important;
+    background: transparent !important;
+    border-color: #d1d5db !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  /* Chrome de l'application : jamais imprimé
+     (topbar, sidebar, nav basse, chat, formulaires, boutons) */
+  header,
+  nav,
+  aside,
+  form,
+  button,
+  input,
+  select,
+  textarea {
+    display: none !important;
+  }
+  .fixed,
+  .sticky {
+    display: none !important;
+  }
+
+  a {
+    color: #111827 !important;
+    text-decoration: none !important;
+  }
+
+  /* Découpe propre des blocs entre pages */
+  .card,
+  li {
+    break-inside: avoid;
+  }
+  img {
+    break-inside: avoid;
+    max-width: 100% !important;
+  }
+}

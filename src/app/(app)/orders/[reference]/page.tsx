@@ -394,8 +394,27 @@ export default function OrderDetailPage() {
     <div className="space-y-5">
       <Toast message={toast?.msg ?? null} kind={toast?.kind} onClose={() => setToast(null)} />
 
+      {/* Document d'impression (export PDF) — visible uniquement à l'impression */}
+      <div className="hidden border-b-2 border-slate-400 pb-4 print:block">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-lg font-black">MG-Exchange — Facture / récapitulatif</p>
+            <p className="mt-1 text-sm">
+              Référence {order.reference} · {isSell ? "Vente" : "Achat"} · créée le{" "}
+              {fmtDate(order.createdAt)}
+            </p>
+          </div>
+          <div className="text-right text-sm">
+            <p>
+              <strong>Statut :</strong> {STATUS_LABELS[order.status as OrderStatus] ?? order.status}
+            </p>
+            <p className="mt-1">Édité le {fmtDate(new Date().toISOString())}</p>
+          </div>
+        </div>
+      </div>
+
       {/* En-tête */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 print:hidden">
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-xl font-black text-slate-50 md:text-2xl">{order.reference}</h1>
@@ -415,7 +434,7 @@ export default function OrderDetailPage() {
           onClick={() => window.print()}
           className="btn-secondary text-xs print:hidden"
         >
-          <Printer size={14} /> Reçu / récapitulatif
+          <Printer size={14} /> Facture / récapitulatif
         </button>
       </div>
 
@@ -1244,8 +1263,8 @@ export default function OrderDetailPage() {
             </div>
             <div className="flex justify-between"><dt className="text-slate-400">Terminée le</dt><dd>{fmtDate(order.completedAt)}</dd></div>
           </dl>
-          <button onClick={() => window.print()} className="btn-secondary mx-auto mt-5 flex print:hidden">
-            <FileText size={16} /> Télécharger le reçu (impression PDF)
+            <button onClick={() => window.print()} className="btn-secondary mx-auto mt-5 flex print:hidden">
+            <FileText size={16} /> Télécharger la facture (PDF)
           </button>
         </div>
       )}
@@ -1353,6 +1372,18 @@ export default function OrderDetailPage() {
           ))}
         </ol>
       </section>
+
+      {/* Pied de document d'impression (export PDF) */}
+      <div className="mt-6 hidden border-t border-slate-400 pt-3 text-xs print:block">
+        <p>
+          MG-Exchange — Facture / récapitulatif de la commande {order.reference}, généré depuis
+          l&apos;espace client.
+        </p>
+        <p className="mt-1">
+          Démonstration : données fictives marquées DEMO. Ce document ne vaut pas reçu bancaire —
+          la validation financière reste confirmée par un agent MGX.
+        </p>
+      </div>
     </div>
   );
 }

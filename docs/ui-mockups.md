@@ -569,3 +569,22 @@ Identité conservée : **dark navy-950 / cyan** (contrainte v2) — on reprend l
 
 - `public/images/landing/hero-globe.png` — globe Afrique, réseau cyan, pièces.
 - `public/images/landing/support-agent.png` — agent support casque, tons navy.
+
+## 12. Impression / export PDF des factures et reçus
+
+Le bouton « Facture / récapitulatif » (page commande) et « Télécharger la
+facture (PDF) » (reçu final) déclenchent `window.print()` → sauvegarde PDF
+nativement. Feuille dédiée `@media print` dans `globals.css` :
+
+- **Papier A4** (`@page`, marges15/14 mm) : fond blanc, texte `#111827`,
+  bordures gris clair, ombres supprimées (sinon thème sombre → texte blanc
+  illisible ou aplat noir si les fonds sont imprimés).
+- **Jamais imprimé** : topbar, sidebar, nav basse, bulle de chat, toasts,
+  formulaires, boutons, champs (règles `header/nav/aside/form/button/input`
+  + `.fixed/.sticky`), pipeline et en-tête écran (`print:hidden`).
+- **Ajouts `print:block`** : en-tête document (logo texte, référence,
+  statut, date d'édition) + pied de page (mention DEMO, rappel validation
+  humaine) — invisibles à l'écran.
+- Découpe : `.card, li { break-inside: avoid }` pour ne pas couper un bloc.
+- Composants : `CryptoIcon` garde ses couleurs (les PNG ne sont pas
+  neutralisés par la règle de fond).
