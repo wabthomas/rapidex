@@ -114,7 +114,7 @@ export default function RegisterPage() {
       </form>
 
       {/* ---- Inscription / connexion Google ---- */}
-      <div className="mt-6 flex items-center gap-3 text-xs font-bold uppercase tracking-wide text-slate-500">
+      <div className="mt-6 flex items-center gap-3 text-xs font-bold tracking-wide text-slate-500">
         <span className="h-px flex-1 bg-slate-800" />
         ou continuer avec
         <span className="h-px flex-1 bg-slate-800" />

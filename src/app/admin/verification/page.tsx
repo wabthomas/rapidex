@@ -84,7 +84,7 @@ export default function VerificationQueuePage() {
         <div className="card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-800/60 text-xs uppercase tracking-wide text-slate-400">
+              <thead className="bg-slate-800/60 text-xs tracking-wide text-slate-400">
                 <tr>
                   <th className="px-5 py-3">Référence</th>
                   <th className="px-5 py-3">Client</th>

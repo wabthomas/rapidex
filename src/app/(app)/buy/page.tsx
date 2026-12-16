@@ -354,7 +354,7 @@ function BuyForm() {
         {isSell && (
           <>
             <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-cyan-300">
+              <p className="text-xs font-semibold tracking-wide text-cyan-300">
                 Adresse de dépôt {symbol} · réseau {networkCode}
               </p>
               {quote?.depositAddress ? (

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { Logo, Spinner, cn } from "@/components/ui";
-import { ClientSettings, type ThemeMode } from "@/components/client-settings";
+import { ClientPrefsContext, type ThemeMode } from "@/lib/client-prefs-context";
 import { isAppLang, translate, type AppLang } from "@/lib/i18n";
 
 interface Me {
@@ -33,12 +33,13 @@ const NAV = [
   { href: "/profile", key: "nav.profile", icon: User },
 ];
 
-/** Barre inférieure mobile : 4 onglets de navigation + onglet « Vous ». */
+/** Barre inférieure mobile : 4 onglets + onglet « Vous » (page Paramètres). */
 const MOBILE_NAV = [
   { href: "/dashboard", key: "nav.dashboard", icon: Home },
   { href: "/markets", key: "nav.markets", icon: TrendingUp },
   { href: "/portfolio", key: "nav.assets", icon: Wallet },
   { href: "/transactions", key: "nav.transactions", icon: ArrowLeftRight },
+  { href: "/settings", key: "nav.you", icon: User },
 ];
 
 const MORE = [
@@ -48,17 +49,34 @@ const MORE = [
   { href: "/support", key: "more.support" },
 ];
 
+/** Clé de traduction du titre affiché dans la topbar selon la route. */
+function pageTitleKey(pathname: string): string {
+  if (pathname === "/buy" || pathname.startsWith("/buy/")) return "title.trade";
+  if (pathname.startsWith("/orders/")) return "title.order";
+  if (pathname.startsWith("/settings")) return "shell.settings";
+  if (pathname.startsWith("/dashboard")) return "nav.dashboard";
+  if (pathname.startsWith("/markets")) return "nav.markets";
+  if (pathname.startsWith("/transactions")) return "nav.transactions";
+  if (pathname.startsWith("/portfolio")) return "nav.assets";
+  if (pathname.startsWith("/profile")) return "nav.profile";
+  if (pathname.startsWith("/notifications")) return "more.notifications";
+  if (pathname.startsWith("/kyc")) return "title.kyc";
+  if (pathname.startsWith("/support")) return "title.support";
+  return "shell.client";
+}
+
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
   const [unread, setUnread] = useState(0);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [lang, setLang] = useState<AppLang>("fr");
   const [themeMode, setThemeMode] = useState<ThemeMode>("dark");
   const [resolvedTheme, setResolvedTheme] = useState<"dark" | "light">("dark");
 
   const t = (key: string) => translate(lang, key);
+  const pageTitle = translate(lang, pageTitleKey(pathname));
+  const isHome = pathname === "/dashboard";
 
   const loadMe = useCallback(() => {
     api
@@ -103,6 +121,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }, [lang]);
 
   useEffect(() => {
+    document.title = `${pageTitle} · MG-Exchange`;
+  }, [pageTitle]);
+
+  useEffect(() => {
     try {
       localStorage.setItem("mgx_theme", themeMode);
     } catch {
@@ -118,7 +140,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   async function logout() {
     await api.post("/api/auth/logout");
-    setSettingsOpen(false);
     router.push("/");
     router.refresh();
   }
@@ -134,6 +155,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }
 
   return (
+    <ClientPrefsContext.Provider
+      value={{ lang, setLang: handleLangChange, themeMode, setThemeMode, refreshUser: loadMe }}
+    >
     <div className="min-h-screen bg-slate-950 text-slate-200" data-theme={resolvedTheme}>
       {/* Barre latérale desktop (toujours sombre) */}
       <aside
@@ -198,13 +222,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <p className="truncate px-2 text-xs text-slate-500">
             {me?.user.full_name ?? me?.user.email ?? "…"}
           </p>
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-300 hover:bg-slate-900/5 hover:text-white"
+          <Link
+            href="/settings"
+            className={cn(
+              "mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm transition",
+              pathname.startsWith("/settings")
+                ? "bg-accent-500/15 text-accent-400"
+                : "text-slate-300 hover:bg-slate-900/5 hover:text-white",
+            )}
           >
             <Settings size={16} aria-hidden /> {t("shell.settings")}
-          </button>
+          </Link>
           <button
             onClick={logout}
             className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-300 hover:bg-slate-900/5 hover:text-white"
@@ -217,42 +245,50 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       {/* Contenu */}
       <div className="md:pl-60">
         {/* Topbar */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-700 bg-slate-900/95 px-4 backdrop-blur md:h-16">
-          <div className="md:hidden">
-            <Logo />
-          </div>
-          <p className="hidden text-sm font-semibold text-slate-50 md:block">
-            {me?.user.full_name ?? t("shell.client")}
-          </p>
-          <div className="flex items-center gap-2">
-            <Link
-              href="/notifications"
-              className="relative rounded-lg p-2 text-slate-400 hover:bg-slate-800"
-              aria-label={t("more.notifications")}
-            >
-              <Bell size={18} />
-              {unread > 0 && (
-                <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-orange-500/150" />
-              )}
-            </Link>
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-navy-800 text-xs font-bold text-accent-400"
-              aria-label={t("settings.title")}
-              title={t("settings.title")}
-            >
+        <header
+          className={cn(
+            "sticky top-0 z-30 flex h-14 items-center justify-between px-4 backdrop-blur md:h-16",
+            isHome
+              ? "border-b border-transparent bg-slate-950/95"
+              : "border-b border-slate-700 bg-slate-900/95",
+          )}
+        >
+          <Link
+            href="/settings"
+            className="flex min-w-0 items-center gap-2"
+            aria-label={t("settings.title")}
+            title={t("settings.title")}
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-navy-800 text-xs font-bold text-accent-400">
               {(me?.user.full_name ?? "U").slice(0, 1).toUpperCase()}
-            </button>
-          </div>
+            </span>
+            <span className="hidden max-w-[180px] truncate text-sm font-semibold text-slate-50 md:block">
+              {me?.user.full_name ?? t("shell.client")}
+            </span>
+          </Link>
+          {!isHome && (
+            <p className="pointer-events-none absolute left-1/2 top-1/2 max-w-[55%] -translate-x-1/2 -translate-y-1/2 truncate text-center text-base font-bold text-slate-50">
+              {pageTitle}
+            </p>
+          )}
+          <Link
+            href="/notifications"
+            className="relative rounded-lg p-2 text-slate-400 hover:bg-slate-800"
+            aria-label={t("more.notifications")}
+          >
+            <Bell size={18} />
+            {unread > 0 && (
+              <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-orange-500/150" />
+            )}
+          </Link>
         </header>
 
-        <main className="mx-auto max-w-5xl px-4 pb-24 pt-6 md:pb-10">{children}</main>
+        <main className="mx-auto max-w-5xl px-4 pb-28 pt-6 md:pb-10">{children}</main>
       </div>
 
       {/* Navigation inférieure mobile (dont onglet « Vous ») */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-700 bg-slate-900 md:hidden">
-        <div className="grid grid-cols-5">
+      <nav className="fixed inset-x-3 bottom-3 z-40 md:hidden">
+        <div className="mx-auto grid max-w-md grid-cols-5 gap-0.5 rounded-[26px] border border-slate-700/70 bg-slate-900/90 px-1.5 py-1.5 shadow-2xl shadow-black/50 backdrop-blur-xl">
           {MOBILE_NAV.map(({ href, key, icon: Icon }) => {
             const active = pathname === href || pathname.startsWith(href + "/");
             return (
@@ -260,39 +296,20 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 key={href}
                 href={href}
                 className={cn(
-                  "flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium",
-                  active ? "text-accent-600" : "text-slate-400",
+                  "flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[10px] font-medium transition",
+                  active
+                    ? "bg-accent-500/15 text-accent-300"
+                    : "text-slate-400 hover:text-slate-200",
                 )}
               >
-                <Icon size={20} aria-hidden />
+                <Icon size={19} aria-hidden />
                 {t(key)}
               </Link>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            className={cn(
-              "flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium",
-              settingsOpen ? "text-accent-600" : "text-slate-400",
-            )}
-          >
-            <User size={20} aria-hidden />
-            {t("nav.you")}
-          </button>
         </div>
       </nav>
-
-      <ClientSettings
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        lang={lang}
-        onLangChange={handleLangChange}
-        themeMode={themeMode}
-        onThemeModeChange={setThemeMode}
-        onProfileUpdated={loadMe}
-        onLogout={logout}
-      />
     </div>
+    </ClientPrefsContext.Provider>
   );
 }

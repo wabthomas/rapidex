@@ -195,7 +195,7 @@ export default function AdminOrderDossierPage() {
             </div>
             <p className="text-sm text-slate-400">
               Créée le {fd(o.createdAt)} ·{" "}
-              <span className="mr-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-400">
+              <span className="mr-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-400">
                 {isSell ? "Vente" : "Achat"}
               </span>
               {isSell
@@ -294,7 +294,7 @@ export default function AdminOrderDossierPage() {
             </h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-3">
               <div className="rounded-xl border border-slate-700 p-4 text-center">
-                <p className="text-xs uppercase tracking-wide text-slate-400">
+                <p className="text-xs tracking-wide text-slate-400">
                   {isSell ? "Attendu (crypto)" : "Attendu"}
                 </p>
                 <p className="mt-1 text-lg font-black text-slate-50">
@@ -302,7 +302,7 @@ export default function AdminOrderDossierPage() {
                 </p>
               </div>
               <div className="rounded-xl border border-orange-500/30 bg-orange-500/15 p-4 text-center">
-                <p className="text-xs uppercase tracking-wide text-orange-300">
+                <p className="text-xs tracking-wide text-orange-300">
                   {isSell ? "Reçu on-chain" : "Déclaré client"}
                 </p>
                 <p className="mt-1 text-lg font-black text-orange-300">
@@ -325,7 +325,7 @@ export default function AdminOrderDossierPage() {
                 )}
               </div>
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/15 p-4 text-center">
-                <p className="text-xs uppercase tracking-wide text-emerald-300">
+                <p className="text-xs tracking-wide text-emerald-300">
                   {isSell ? "Crédit dû (net)" : "Reçu (à confirmer)"}
                 </p>
                 <p className="mt-1 text-lg font-black text-emerald-300">
@@ -423,7 +423,7 @@ export default function AdminOrderDossierPage() {
                   {d.verifications.map((v) => (
                     <li key={v.id} className="rounded-xl border border-slate-800 p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className={`text-xs font-bold uppercase ${v.decision === "CONFIRMED" ? "text-emerald-600" : v.decision === "INFO_REQUESTED" ? "text-orange-600" : "text-red-600"}`}>
+                        <span className={`text-xs font-bold ${v.decision === "CONFIRMED" ? "text-emerald-600" : v.decision === "INFO_REQUESTED" ? "text-orange-600" : "text-red-600"}`}>
                           {v.level} · {v.decision}
                         </span>
                         <span className="text-xs text-slate-500">{fd(v.createdAt)}</span>
@@ -935,7 +935,7 @@ export default function AdminOrderDossierPage() {
 
           {/* Transitions possibles (info) */}
           <section className="card p-5">
-            <h2 className="text-xs font-bold uppercase tracking-wide text-slate-400">
+            <h2 className="text-xs font-bold tracking-wide text-slate-400">
               Transitions autorisées depuis {o.status}
             </h2>
             <ul className="mt-2 space-y-1.5">

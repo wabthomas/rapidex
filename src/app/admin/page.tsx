@@ -61,11 +61,11 @@ export default function AdminDashboardPage() {
       {/* Files d'attente urgentes */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Link href="/admin/verification" className="card border-orange-200 bg-orange-500/15 p-4 hover:shadow">
-          <p className="text-xs font-bold uppercase text-orange-300">À vérifier</p>
+          <p className="text-xs font-bold text-orange-300">À vérifier</p>
           <p className="mt-1 text-3xl font-black text-orange-300">{dash.verificationQueue}</p>
         </Link>
         <Link href="/admin/transfers" className="card border-cyan-200 bg-cyan-500/15 p-4 hover:shadow">
-          <p className="text-xs font-bold uppercase text-cyan-300">En attente d&apos;envoi</p>
+          <p className="text-xs font-bold text-cyan-300">En attente d&apos;envoi</p>
           <p className="mt-1 text-3xl font-black text-cyan-300">
             {dash.paymentsConfirmed + dash.cryptosSent - dash.completed > 0
               ? dash.paymentsConfirmed + dash.cryptosSent - dash.completed
@@ -73,11 +73,11 @@ export default function AdminDashboardPage() {
           </p>
         </Link>
         <Link href="/admin/disputes" className="card border-rose-200 bg-rose-500/15 p-4 hover:shadow">
-          <p className="text-xs font-bold uppercase text-rose-700">Litiges ouverts</p>
+          <p className="text-xs font-bold text-rose-700">Litiges ouverts</p>
           <p className="mt-1 text-3xl font-black text-rose-300">{dash.openDisputes}</p>
         </Link>
         <Link href="/admin/kyc" className="card border-violet-200 bg-violet-50/60 p-4 hover:shadow">
-          <p className="text-xs font-bold uppercase text-violet-300">KYC en attente</p>
+          <p className="text-xs font-bold text-violet-300">KYC en attente</p>
           <p className="mt-1 text-3xl font-black text-violet-300">{dash.pendingKyc}</p>
         </Link>
       </div>
@@ -108,7 +108,7 @@ export default function AdminDashboardPage() {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-800/60 text-xs uppercase tracking-wide text-slate-400">
+            <thead className="bg-slate-800/60 text-xs tracking-wide text-slate-400">
               <tr>
                 <th className="px-5 py-2.5">Référence</th>
                 <th className="px-5 py-2.5">Client</th>

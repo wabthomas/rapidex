@@ -89,7 +89,7 @@ export default function PortfolioPage() {
       </header>
 
       <div className="card p-5">
-        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+        <p className="text-xs font-semibold tracking-wide text-slate-500">
           Valeur achetée (terminée)
         </p>
         <p className="mt-1 text-3xl font-black tabular-nums text-slate-50">

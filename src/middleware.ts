@@ -42,6 +42,7 @@ export async function middleware(request: NextRequest) {
     "/notifications",
     "/kyc",
     "/support",
+    "/settings",
     "/admin",
   ];
   const isProtected = protectedPrefixes.some((p) => pathname === p || pathname.startsWith(p + "/"));

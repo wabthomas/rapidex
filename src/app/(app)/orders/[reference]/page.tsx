@@ -402,7 +402,7 @@ export default function OrderDetailPage() {
             <StatusBadge status={order.status} />
           </div>
           <p className="mt-1 text-sm text-slate-400">
-            <span className="mr-1.5 rounded-md bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-400">
+            <span className="mr-1.5 rounded-md bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-400">
               {isSell ? "Vente" : "Achat"}
             </span>
             {isSell
@@ -518,7 +518,7 @@ export default function OrderDetailPage() {
           </div>
 
           <div data-theme="dark" className="mt-4 rounded-xl bg-navy-900 p-4 text-white">
-            <p className="text-xs uppercase tracking-wide text-slate-500">
+            <p className="text-xs tracking-wide text-slate-500">
               Montant exact à envoyer sur {detail.network?.name}
             </p>
             <p className="mt-1 text-3xl font-black text-orange-400">
@@ -722,7 +722,7 @@ export default function OrderDetailPage() {
           </div>
 
           <div data-theme="dark" className="mt-4 rounded-xl bg-navy-900 p-4 text-white">
-            <p className="text-xs uppercase tracking-wide text-slate-500">Montant exact à envoyer</p>
+            <p className="text-xs tracking-wide text-slate-500">Montant exact à envoyer</p>
             <p className="mt-1 text-3xl font-black text-accent-400">
               {fmtFiat(order.totalFiatAmount, order.fiatCurrency)}
             </p>
