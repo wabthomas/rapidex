@@ -15,6 +15,7 @@ import { api, fmtDate, fmtFiat, fmtCrypto } from "@/lib/api-client";
 import { LoadingBlock, StatusBadge, Alert, cn } from "@/components/ui";
 import { CryptoIcon } from "@/components/crypto-icon";
 import { STATUS_LABELS, type OrderStatus } from "@/lib/domain/status";
+import { useLiveQuotes } from "@/lib/use-live-quotes";
 
 interface OrderRow {
   reference: string;
@@ -68,6 +69,10 @@ export default function DashboardPage() {
       })
       .catch((e) => setError(e.message ?? "Chargement impossible"));
   }, []);
+
+  // Mini-marchés : cours en direct Binance (WebSocket) + USD→RWF live
+  const displayMarkets = (markets ?? []).slice(0, 4);
+  const { quotes, usdRwf } = useLiveQuotes(displayMarkets.map((m) => m.symbol));
 
   if (error) return <Alert kind="error">{error}</Alert>;
   if (!orders || !me) return <LoadingBlock label="Chargement de votre espace…" />;
@@ -188,8 +193,16 @@ export default function DashboardPage() {
             </Link>
           </div>
           <ul className="divide-y divide-slate-800/70">
-            {markets.slice(0, 4).map((m) => {
-              const pct = m.change24hPct === null ? null : Number(m.change24hPct);
+            {displayMarkets.map((m) => {
+              const q = quotes[m.symbol];
+              const liveRate = q && usdRwf ? q.priceUsd * usdRwf : null;
+              const rate = liveRate !== null ? liveRate : Number(m.rate);
+              const pct =
+                q && liveRate !== null
+                  ? q.changePct
+                  : m.change24hPct === null
+                    ? null
+                    : Number(m.change24hPct);
               return (
                 <li key={m.symbol} className="flex items-center justify-between px-5 py-3">
                   <div className="flex items-center gap-3">
@@ -201,7 +214,7 @@ export default function DashboardPage() {
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="font-mono text-sm font-bold tabular-nums text-slate-100">
-                      {fmtFiat(m.rate, m.fiatCurrency)}
+                      {fmtFiat(rate, m.fiatCurrency)}
                     </span>
                     <span
                       className={cn(
