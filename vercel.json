@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/api/cron/sync-rates",
-      "schedule": "*/2 * * * *"
+      "schedule": "0 0 * * *"
     }
   ]
 }
