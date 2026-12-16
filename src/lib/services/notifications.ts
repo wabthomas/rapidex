@@ -1,9 +1,14 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getSettings } from "@/lib/services/pricing";
+import { sendWhatsAppIfEnabled } from "@/lib/services/whatsapp";
+import { sendPushIfEnabled } from "@/lib/services/push";
 
 /**
  * Notifications — inventaire des types (cahier des charges §8).
- * Canal IN_APP fonctionnel ; canal EMAIL : point d'accroche documenté
- * pour le worker de notifications (phase ultérieure).
+ * Canaux : IN_APP (fil) + EMAIL (worker futur) + dispatch sortant
+ * best-effort WHATSAPP (Meta Cloud API) et PUSH (FCM v1) — voir §12 de
+ * architecture.md. Une panne d'un canal externe n'interrompt jamais
+ * le flux métier : elle devient une ligne `notification_deliveries`.
  */
 export const NOTIFICATION_TYPES = [
   "order.created",
@@ -56,4 +61,45 @@ export async function notifyUser(input: NotifyInput): Promise<void> {
   }
   const { error } = await supabase.from("notifications").insert(rows);
   if (error) console.error("[notifications] échec d'insertion :", error);
+
+  // Dispatch sortant best-effort (WhatsApp + Push) — jamais une exception
+  try {
+    const settings = await getSettings();
+    await Promise.all([
+      sendWhatsAppIfEnabled({
+        userId: input.userId,
+        userPhone: await resolveUserPhone(input.userId),
+        type: input.type,
+        title: input.title,
+        body: input.body,
+        data: input.data ?? {},
+        settings,
+      }),
+      sendPushIfEnabled({
+        userId: input.userId,
+        type: input.type,
+        title: input.title,
+        body: input.body,
+        data: input.data ?? {},
+        settings,
+      }),
+    ]);
+  } catch (e) {
+    console.error("[notifications] dispatch sortant :", e);
+  }
+}
+
+/** Téléphone de l'utilisateur pour WhatsApp (null = pas de numéro). */
+async function resolveUserPhone(userId: string): Promise<string | null> {
+  try {
+    const supabase = createAdminClient();
+    const { data } = await supabase
+      .from("users")
+      .select("phone")
+      .eq("id", userId)
+      .maybeSingle();
+    return (data as { phone: string | null } | null)?.phone ?? null;
+  } catch {
+    return null;
+  }
 }

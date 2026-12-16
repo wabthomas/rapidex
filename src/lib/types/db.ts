@@ -272,3 +272,58 @@ export interface AdminContext {
   totpEnabled: boolean;
   isActive: boolean;
 }
+
+/** Jeton d'appareil (push FCM) —1 ligne =1 appareil enregistré. */
+export interface DeviceTokenRow {
+  id: string;
+  user_id: string;
+  token: string;
+  platform: "ANDROID" | "IOS" | "WEB";
+  enabled: boolean;
+  last_seen_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Tentative de notification sortante (WHATSAPP / PUSH) — observabilité. */
+export interface NotificationDeliveryRow {
+  id: string;
+  user_id: string;
+  channel: "WHATSAPP" | "PUSH";
+  type: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
+  status: "PENDING" | "SENT" | "FAILED" | "SKIPPED";
+  provider_message_id: string | null;
+  error: string | null;
+  attempts: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Dépôt PawaPay (ACHAT) — notre UUIDv4 = idempotence côté provider. */
+export interface PawapayDepositRow {
+  id: string;
+  order_id: string;
+  deposit_id: string;
+  amount: string;
+  currency: string;
+  phone_number: string;
+  provider: string | null;
+  status:
+    | "INITIATED"
+    | "ACCEPTED"
+    | "SUBMITTED"
+    | "COMPLETED"
+    | "FAILED"
+    | "REJECTED"
+    | "NOT_FOUND";
+  failure_reason: Record<string, unknown> | null;
+  provider_transaction_id: string | null;
+  requested_at: string;
+  completed_at: string | null;
+  last_payload: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}

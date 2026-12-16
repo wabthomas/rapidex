@@ -219,3 +219,69 @@ created_at · updated_at
 Le calcul SELL : `payoutFiat = crypto × taux − frais` (symétrique du BUY où
 `total = brut + frais`). Fonctions : `computeSellQuote` (pricing) +
 `recordCryptoReceivedSell` / `recordMoMoPayout` (ledger).
+
+---
+
+## 14. v3 — Migration0007 : notifications sortantes + PawaPay
+
+### `device_tokens` (push)
+| Colonne | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | |
+| `user_id` | uuid → `users` CASCADE | |
+| `token` | text UNIQUE NOT NULL | jeton FCM (1 appareil =1 jeton) |
+| `platform` | text CHECK (`ANDROID`,`IOS`,`WEB`) | |
+| `enabled` | bool default true | faux si FCM répond `UNREGISTERED` |
+| `last_seen_at` | timestamptz | rafraîchi à chaque enregistrement |
+| `created_at`/`updated_at` | timestamptz | trigger `set_updated_at` |
+
+RLS : lecture = propriétaire (`user_id = auth.uid()`), écriture service_role.
+
+### `notification_deliveries` (tentatives WHATSAPP/PUSH)
+| Colonne | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | |
+| `user_id` | uuid → `users` CASCADE | |
+| `channel` | text CHECK (`WHATSAPP`,`PUSH`) | |
+| `type` | text | type d'événement (12 existants) |
+| `title`,`body` | text | copie du message envoyé |
+| `data` | jsonb default `{}` | |
+| `status` | text CHECK (`PENDING`,`SENT`,`FAILED`,`SKIPPED`) default `PENDING` | |
+| `provider_message_id` | text | id Meta / message id FCM |
+| `error` | text | raison d'échec (aucun secret dedans) |
+| `attempts` | int default 0 | |
+| `created_at`/`updated_at` | timestamptz | |
+
+Index : `(user_id, created_at desc)`, `(status)` où status = PENDING.
+
+### `pawapay_deposits` (ACHAT via PawaPay)
+| Colonne | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | |
+| `order_id` | uuid → `exchange_orders` CASCADE | commande ACHAT concernée |
+| `deposit_id` | uuid UNIQUE NOT NULL | **notre** UUIDv4, idempotence PawaPay (stocké avant l'appel) |
+| `amount` | numeric(18,2) CHECK >0 | = `total_fiat_amount` de la commande |
+| `currency` | char(3) | = `fiat_currency` |
+| `phone_number` | text | MSISDN payeur |
+| `provider` | text | ex. `MTN_MOMO_RWA`, `AIRTEL_RWA` (nullable = routage par PawaPay) |
+| `status` | text CHECK (`INITIATED`,`ACCEPTED`,`SUBMITTED`,`COMPLETED`,`FAILED`,`REJECTED`,`NOT_FOUND`) | dernier état connu |
+| `failure_reason` | jsonb | `failureReason` PawaPay |
+| `provider_transaction_id` | text | réf MMO affichée au client — base du claim |
+| `requested_at`,`completed_at` | timestamptz | |
+| `last_payload` | jsonb | dernier callback/statut brut (audit) |
+| `created_at`/`updated_at` | timestamptz | |
+
+Index : `order_id`, `deposit_id` UNIQUE, `(status)` pour la file de rapprochement.
+Un ordre peut avoir plusieurs tentatives (nouveau `deposit_id` après FAILED) ;
+seule la dernière non- finale compte.
+
+### Clés `platform_settings` ajoutées
+`pawapay_enabled`, `whatsapp_enabled`, `push_enabled` (booléens, défaut absent =
+désactivé). Lecture via `getSettings()`.
+
+### Relations existantes réutilisées
+- `PAYMENT_PENDING → PAYMENT_SUBMITTED` : transition déjà en base (commentaire
+  obligatoire non requis) — le webhook l'émet via `app_set_order_status`.
+- Confirm admin → `payment_claims` (`reference_norm` = `providerTransactionId`,
+  unique) + `payment_verifications` FINANCIAL + ledger `ORDER_SALE` : **aucun
+  changement**, le dossier PawaPay alimente juste les champs déjà prévus.

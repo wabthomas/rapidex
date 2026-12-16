@@ -310,3 +310,106 @@ confirmation du crédit → `COMPLETED`.
 - Les montants crypto reçus sont saisis par l'admin (`deposit_amount
   numeric(36,18)`) et comparés au montant attendu (écart → décision
   `AMOUNT_MISMATCH`, jamais de forçage silencieux).
+
+---
+
+## 12. v3 — Notifications push/WhatsApp + paiement PawaPay (2026-12-15)
+
+### 12.1 Notifications multi-canal
+
+`notifyUser()` reste le point d'entrée unique de tous les événements (12 types
+existants). Après l'insert du fil **IN_APP** (+ ligne **EMAIL** via `withEmail`),
+un *dispatch sortant best-effort* tente deux canaux supplémentaires :
+
+| Canal | Transport | Condition | Suivi |
+|---|---|---|---|
+| IN_APP | table `notifications` | toujours | `read_at` |
+| EMAIL | table `notifications` (channel=EMAIL) | `withEmail` | `email_sent_at` (worker futur) |
+| WHATSAPP | **Meta WhatsApp Cloud API** (`POST graph.facebook.com/{v_id}/messages`, type `template`) | `platform_settings.whatsapp_enabled` + `WHATSAPP_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID` + téléphone utilisateur | `notification_deliveries` |
+| PUSH | **FCM HTTP v1** (`fcm.googleapis.com/v1/projects/{id}/messages:send`, OAuth2 RS256 signé `node:crypto`) | `platform_settings.push_enabled` + `FCM_PROJECT_ID`/`FCM_CLIENT_EMAIL`/`FCM_PRIVATE_KEY` + `device_tokens` actifs | `notification_deliveries` |
+
+Règles :
+- **Le flux métier ne bloque jamais** sur un canal externe : chaque envoi est
+  `try/catch` avec timeout5 s ; une erreur devient une ligne `notification_deliveries`
+  status=FAILED (jamais une exception propagée).
+- **Templates WhatsApp** : messages de type *template* approuvés côté Meta,
+  noms configurables par événement (`payment.submitted`, `payment.confirmed`,
+  `payment.rejected`, `crypto.sent`, `order.completed`, `refund.completed`).
+  Sans template mappé → status=SKIPPED. Les12 types restent tous en IN_APP.
+- **Push** : les APK (Android/iOS) s'enregistrent via
+  `POST /api/me/device-tokens` (token FCM, plateforme) — un token = un appareil,
+  upsert par token. Réponse FCM `UNREGISTERED` → token désactivé (`enabled=false`).
+  Aucune clé privée côté navigateur : l'APK obtient le token via le SDK Firebase
+  du bundle, le serveur seul détient `FCM_PRIVATE_KEY`.
+- `notification_deliveries` : tentatives par canal (`WHATSAPP`/`PUSH`),
+  status `PENDING → SENT | FAILED | SKIPPED`, `provider_message_id`, `error`,
+  `attempts` — visible dans le back-office (observabilité, pas une file cron
+  dans le MVP : envoi synchrone best-effort à l'événement).
+
+### 12.2 Paiement Mobile Money via PawaPay (ACHAT)
+
+PawaPay est un **canal de paiement optionnel** en plus du dépôt manuel avec
+preuve (ce dernier reste disponible). Il ne concerne que les commandes **ACHAT**.
+
+**Séquence** (documents : PawaPay Merchant API v2) :
+
+1. Commande `PAYMENT_PENDING` → le client choisit « PawaPay », saisit son
+   numéro (MSISDN) + opérateur → `POST /api/orders/[reference]/pawapay`.
+2. Le serveur **génère et persiste d'abord** un `deposit_id` UUIDv4 (règle
+   PawaPay : stocker avant l'appel, idempotence par `depositId`), ligne
+   `pawapay_deposits` status=INITIATED.
+3. Appel `POST {base}/v2/deposits` :
+   ```json
+   { "depositId": "<uuid>", "amount": "68766.25", "currency": "RWF",
+     "payer": { "type": "MMO", "accountDetails": { "phoneNumber": "+2507…",
+                "provider": "MTN_MOMO_RWA" } },
+     "customerMessage": "MGX-XXXXXXXXXXXX", "metadata": [{ "orderId": "…" }] }
+   ```
+   Réponse d'initiation : `ACCEPTED` (traitement lancé — le client valide le
+   PUSH sur son téléphone) · `REJECTED` (motif stocké, nouvelle tentative
+   possible avec un nouveau `depositId`) · `DUPLICATE_IGNORED`.
+4. **Source de vérité** : `GET {base}/v2/deposits/{depositId}` →
+   `{status: FOUND|NOT_FOUND, data:{status: ACCEPTED|SUBMITTED|COMPLETED|FAILED}}`.
+   Le client poll `GET /api/orders/[reference]/pawapay?refresh=1`.
+5. **Callback** (configuré dans le dashboard PawaPay) :
+   `POST /api/webhooks/pawapay` → réponse **200 immédiate**, traitement
+   asynchrone. Le handler **re-vérifie systématiquement** via l'API
+   (re-check) ; si l'API est injoignable, il n'accepte le payload que pour un
+   `depositId` **que nous avons créé**, au montant/devise exacts de la commande.
+6. `COMPLETED` (montant et devise conformes) → transition
+   `PAYMENT_PENDING → PAYMENT_SUBMITTED` (transition existante), commentaire
+   « Paiement PawaPay confirmé — réf {providerTransactionId} », audit
+   `pawapay.completed`, notification client. **Aucun `PAYMENT_RECEIVED` automatique.**
+7. L'admin voit le panneau PawaPay dans le dossier (montant, MSISDN, opérateur,
+   `providerTransactionId`) et exécute la **validation financière habituelle**
+   (justification ≥5 car., ledger `ORDER_SALE` au confirm) → crypto envoyée.
+
+**Garde-fous (inchangés du MVP)** :
+- Jamais de `PAYMENT_RECEIVED` sans validation admin — le webhook ne fait que
+  déposer le dossier en attente (règle « pas de simulation, pas d'envoi sans
+  validation » respectée : les fonds sont confirmés par le provider **et** par l'admin).
+- `providerTransactionId` (ou `depositId`) sert de référence de claim
+  (`payment_claims.reference_norm` unique) → anti-réutilisation inter-ordres.
+- Montant attendu = `total_fiat_amount` ; tout écart → status=FAILED + audit.
+- Idempotence webhook : un callback déjà traité est un no-op (ligne finale).
+- Secrets uniquement en variables d'environnement ; URL de base selon le
+  environnement : `https://api.sandbox.pawapay.io` (sandbox) /
+  `https://api.pawapay.io` (production). Whitelist IP callbacks côté PawaPay
+  (doc PawaPay) ; signed-callbacks (RFC-9421) = durcissement optionnel, le
+  re-check serveur fait foi.
+- Mode démo : `metadata.demo` conservé ; aucun appel réseau réel sans
+  `pawapay_enabled` + jeton présent (sinon message clair « PawaPay non configuré »).
+
+**Variables d'environnement v3** (jamais en base, jamais côté client) :
+
+| Variable | Usage |
+|---|---|
+| `PAWAPAY_API_BASE` | `https://api.sandbox.pawapay.io` ou `https://api.pawapay.io` |
+| `PAWAPAY_API_TOKEN` | jeton Merchant API (dashboard PawaPay) |
+| `WHATSAPP_TOKEN` | jeton Meta Graph (system user token) |
+| `WHATSAPP_PHONE_NUMBER_ID` | numéro business expéditeur |
+| `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY` | compte de service Firebase (HTTP v1) |
+
+Activation runtime : `platform_settings` → `pawapay_enabled`,
+`whatsapp_enabled`, `push_enabled` (booléens, onglet « Canaux » des réglages
+admin) — les trois exigent aussi leurs variables d'environnement.

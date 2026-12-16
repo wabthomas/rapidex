@@ -19,6 +19,15 @@ export async function GET(req: Request, ctx: { params: Promise<{ reference: stri
       detail.proofs.length > 0 ? await getProofSignedUrl(detail.proofs[0].id) : null;
 
     const submission = detail.submissions[0] ?? null;
+
+    // Dernier dépôt PawaPay de la commande (panneau provider)
+    const { data: ppData } = await createAdminClient()
+      .from("pawapay_deposits")
+      .select("*")
+      .eq("order_id", detail.order.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
     const declaredTotal = detail.submissions.reduce(
       (acc: number, s: { declared_amount: string }) => acc + Number(s.declared_amount),
       0,
@@ -110,6 +119,22 @@ export async function GET(req: Request, ctx: { params: Promise<{ reference: stri
       })),
       disputes: detail.disputes,
       refunds: detail.refunds,
+      pawapayDeposit: ppData
+        ? {
+            depositId: (ppData as { deposit_id: string }).deposit_id,
+            status: (ppData as { status: string }).status,
+            amount: (ppData as { amount: string }).amount,
+            currency: (ppData as { currency: string }).currency,
+            phoneNumber: (ppData as { phone_number: string }).phone_number,
+            provider: (ppData as { provider: string | null }).provider,
+            providerTransactionId: (ppData as { provider_transaction_id: string | null })
+              .provider_transaction_id,
+            failureReason: (ppData as { failure_reason: Record<string, unknown> | null })
+              .failure_reason,
+            requestedAt: (ppData as { requested_at: string }).requested_at,
+            completedAt: (ppData as { completed_at: string | null }).completed_at,
+          }
+        : null,
       payouts: (detail.payouts ?? []).map(
         (p: {
           id: string;

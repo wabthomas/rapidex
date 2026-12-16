@@ -24,6 +24,7 @@ import {
 } from "@/lib/domain/status";
 
 interface Detail {
+  pawapayEnabled: boolean;
   order: {
     reference: string;
     status: OrderStatus;
@@ -102,6 +103,30 @@ interface Detail {
   }[];
 }
 
+interface PawapayDeposit {
+  depositId: string;
+  status: string;
+  amount: string;
+  currency: string;
+  phoneNumber: string;
+  provider: string | null;
+  providerTransactionId: string | null;
+  failureReason: Record<string, unknown> | null;
+  requestedAt: string;
+  completedAt: string | null;
+}
+
+const PP_PENDING_STATUSES = ["INITIATED", "ACCEPTED", "SUBMITTED"];
+const PP_STATUS_LABELS: Record<string, string> = {
+  INITIATED: "Demande enregistrée…",
+  ACCEPTED: "En attente de validation sur votre téléphone",
+  SUBMITTED: "Transmission à l'opérateur…",
+  COMPLETED: "Paiement reçu — en attente de vérification MGX",
+  FAILED: "Paiement échoué",
+  REJECTED: "Demande refusée",
+  NOT_FOUND: "Paiement introuvable",
+};
+
 function CopyButton({ value, label }: { value: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -157,6 +182,13 @@ export default function OrderDetailPage() {
   // État formulaire de dépôt (BUY) / déclaration de dépôt crypto (SELL)
   const [showProofForm, setShowProofForm] = useState(false);
   const [showDepositForm, setShowDepositForm] = useState(false);
+  // Paiement PawaPay (BUY)
+  const [payMethod, setPayMethod] = useState<"pawapay" | "manual">("manual");
+  const [ppPhone, setPpPhone] = useState("");
+  const [ppProvider, setPpProvider] = useState("");
+  const [ppDeposit, setPpDeposit] = useState<PawapayDeposit | null>(null);
+  const [ppBusy, setPpBusy] = useState(false);
+  const [ppError, setPpError] = useState<string | null>(null);
   const [depositTxid, setDepositTxid] = useState("");
   const [depositConfirmed, setDepositConfirmed] = useState(false);
   const [proofFile, setProofFile] = useState<File | null>(null);
@@ -195,6 +227,63 @@ export default function OrderDetailPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Restaure l'état du dépôt PawaPay (même après rechargement)
+  useEffect(() => {
+    if (!detail || !detail.pawapayEnabled || detail.order.side !== "BUY") return;
+    const s = detail.order.status;
+    if (!["PAYMENT_PENDING", "PAYMENT_SUBMITTED", "PAYMENT_UNDER_REVIEW"].includes(s)) return;
+    let cancelled = false;
+    api
+      .get<{ deposit: PawapayDeposit | null }>(`/api/orders/${reference}/pawapay`)
+      .then((d) => {
+        if (!cancelled && d.deposit) {
+          setPpDeposit(d.deposit);
+          setPayMethod("pawapay");
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [detail, reference]);
+
+  // Polling du statut tant que le dépôt est en cours (re-check serveur)
+  useEffect(() => {
+    if (!ppDeposit || !PP_PENDING_STATUSES.includes(ppDeposit.status)) return;
+    const t = setInterval(() => {
+      api
+        .get<{ deposit: PawapayDeposit | null }>(`/api/orders/${reference}/pawapay?refresh=1`)
+        .then((d) => {
+          if (d.deposit) setPpDeposit(d.deposit);
+        })
+        .catch(() => undefined);
+    }, 8000);
+    return () => clearInterval(t);
+  }, [ppDeposit?.status, reference]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function startPawapay() {
+    setPpError(null);
+    if (ppPhone.replace(/\D/g, "").length < 6) {
+      setPpError("Numéro Mobile Money invalide");
+      return;
+    }
+    setPpBusy(true);
+    try {
+      await api.post(`/api/orders/${reference}/pawapay`, {
+        phoneNumber: ppPhone,
+        ...(ppProvider ? { provider: ppProvider } : {}),
+      });
+      const d = await api.get<{ deposit: PawapayDeposit | null }>(
+        `/api/orders/${reference}/pawapay`,
+      );
+      if (d.deposit) setPpDeposit(d.deposit);
+    } catch (e) {
+      setPpError(e instanceof RequestError ? e.message : "Initialisation impossible");
+    } finally {
+      setPpBusy(false);
+    }
+  }
 
   const order = detail?.order;
   const stepIdx = order ? clientStepIndex(order.status) : -1;
@@ -487,8 +576,142 @@ export default function OrderDetailPage() {
         </div>
       )}
 
-      {/* ===== ACHAT · PAYMENT_PENDING : instructions + bouton dépôt ===== */}
-      {!isSell && order.status === "PAYMENT_PENDING" && detail.paymentAccount && (
+      {/* ===== ACHAT · PAYMENT_PENDING : choix du mode de paiement ===== */}
+      {!isSell && order.status === "PAYMENT_PENDING" && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-1 rounded-2xl border border-slate-800 bg-slate-900 p-1.5">
+            <button
+              type="button"
+              onClick={() => setPayMethod("pawapay")}
+              disabled={!detail.pawapayEnabled}
+              className={`rounded-xl py-2.5 text-sm font-bold transition disabled:opacity-40 ${
+                payMethod === "pawapay"
+                  ? "bg-emerald-500 text-white"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              PawaPay (push)
+            </button>
+            <button
+              type="button"
+              onClick={() => setPayMethod("manual")}
+              className={`rounded-xl py-2.5 text-sm font-bold transition ${
+                payMethod === "manual"
+                  ? "bg-accent-600 text-white"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Dépôt manuel
+            </button>
+          </div>
+
+          {/* --- PawaPay --- */}
+          {payMethod === "pawapay" && detail.pawapayEnabled && (
+            <div className="card border-t-4 border-t-emerald-500 p-5">
+              <h2 className="font-bold text-slate-50">Payer avec PawaPay</h2>
+              {ppError && <Alert kind="error">{ppError}</Alert>}
+
+              {!ppDeposit ? (
+                <>
+                  <p className="mt-1 text-sm text-slate-400">
+                    Un push arrive sur votre téléphone : validez avec votre code Mobile Money,
+                    le montant de {fmtFiat(order.totalFiatAmount, order.fiatCurrency)} est
+                    débité automatiquement.
+                  </p>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="label" htmlFor="ppPhone">
+                        Numéro Mobile Money
+                      </label>
+                      <input
+                        id="ppPhone"
+                        type="tel"
+                        inputMode="tel"
+                        className="input"
+                        placeholder="+250 7…"
+                        value={ppPhone}
+                        onChange={(e) => setPpPhone(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="label" htmlFor="ppProvider">Opérateur</label>
+                      <select
+                        id="ppProvider"
+                        className="input"
+                        value={ppProvider}
+                        onChange={(e) => setPpProvider(e.target.value)}
+                      >
+                        <option value="">Auto (détection PawaPay)</option>
+                        <option value="MTN_MOMO_RWA">MTN MoMo</option>
+                        <option value="AIRTEL_RWA">Airtel Money</option>
+                      </select>
+                    </div>
+                  </div>
+                  <button
+                    onClick={startPawapay}
+                    disabled={ppBusy}
+                    className="btn-primary mt-4 w-full"
+                  >
+                    {ppBusy && <Spinner className="h-4 w-4 text-white" />}
+                    Payer {fmtFiat(order.totalFiatAmount, order.fiatCurrency)}
+                  </button>
+                  <p className="mt-3 text-center text-xs text-slate-500">
+                    Paiement sécurisé par l&apos;opérateur — aucun nom d&apos;utilisateur ni mot de
+                    passe MGX partagé.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div
+                    className={`mt-3 rounded-xl p-4 ${
+                      ppDeposit.status === "COMPLETED"
+                        ? "bg-emerald-500/10 text-emerald-200"
+                        : ppDeposit.status === "FAILED" || ppDeposit.status === "REJECTED"
+                          ? "bg-red-500/10 text-red-200"
+                          : "bg-orange-500/10 text-orange-200"
+                    }`}
+                  >
+                    <p className="text-sm font-bold">
+                      {PP_STATUS_LABELS[ppDeposit.status] ?? ppDeposit.status}
+                    </p>
+                    <p className="mt-1 text-xs opacity-80">
+                      Dépôt {ppDeposit.depositId.slice(0, 8)}… · {fmtFiat(ppDeposit.amount, ppDeposit.currency)}
+                      {ppDeposit.providerTransactionId
+                        ? ` · réf ${ppDeposit.providerTransactionId}`
+                        : ""}
+                    </p>
+                    {ppDeposit.failureReason && (
+                      <p className="mt-1 text-xs">
+                        Motif :{" "}
+                        {String(
+                          (ppDeposit.failureReason as { failureMessage?: string })
+                            .failureMessage ?? JSON.stringify(ppDeposit.failureReason),
+                        )}
+                      </p>
+                    )}
+                  </div>
+                  {(ppDeposit.status === "FAILED" ||
+                    ppDeposit.status === "REJECTED" ||
+                    ppDeposit.status === "NOT_FOUND") && (
+                    <button
+                      onClick={() => setPpDeposit(null)}
+                      className="btn-secondary mt-4 w-full"
+                    >
+                      Réessayer le paiement
+                    </button>
+                  )}
+                  {PP_PENDING_STATUSES.includes(ppDeposit.status) && (
+                    <p className="mt-3 flex items-center justify-center gap-2 text-xs text-slate-500">
+                      <Spinner className="h-3.5 w-3.5" /> Actualisation automatique…
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {/* --- Dépôt manuel --- */}
+          {payMethod === "manual" && detail.paymentAccount && (
         <div className="card border-t-4 border-t-accent-500 p-5">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-slate-50">Instructions de paiement</h2>
@@ -555,7 +778,45 @@ export default function OrderDetailPage() {
             J&apos;ai effectué le paiement — déclarer le transfert
           </button>
         </div>
+          )}
+        </div>
       )}
+
+      {/* ===== ACHAT · dépôt PawaPay en vérification ===== */}
+      {!isSell &&
+        ppDeposit &&
+        (order.status === "PAYMENT_SUBMITTED" ||
+          order.status === "PAYMENT_UNDER_REVIEW") && (
+          <div className="card p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-bold text-slate-50">Paiement PawaPay</h2>
+              <StatusBadge status={order.status} />
+            </div>
+            <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-slate-400">Montant</dt>
+                <dd className="font-bold">
+                  {fmtFiat(ppDeposit.amount, ppDeposit.currency)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-400">Numéro débité</dt>
+                <dd className="font-mono text-xs font-bold">{ppDeposit.phoneNumber}</dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-slate-400">Référence opérateur</dt>
+                <dd className="break-all font-mono text-xs font-bold">
+                  {ppDeposit.providerTransactionId ?? ppDeposit.depositId}
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-4 flex items-center gap-2 rounded-xl bg-cyan-500/15 p-3 text-sm text-cyan-200">
+              <ShieldAlert size={16} />
+              Paiement confirmé par le provider — contrôle par un agent en cours.
+              {lastHistoryComment ? ` (${lastHistoryComment})` : ""}
+            </p>
+          </div>
+        )}
 
       {/* ===== SELL · formulaire de déclaration de dépôt ===== */}
       {isSell && showDepositForm && canSubmitProof && (

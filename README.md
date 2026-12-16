@@ -29,8 +29,12 @@ npm install
 cp .env.example .env.local
 #    NEXT_PUBLIC_SUPABASE_URL / ANON_KEY / SUPABASE_SERVICE_ROLE_KEY
 #    NEXT_PUBLIC_APP_URL, ENCRYPTION_KEY (32 octets base64 pour TOTP), TZ
+#    — Canaux v3 (optionnels, activation dans Réglages → Canaux) :
+#    PAWAPAY_API_BASE, PAWAPAY_API_TOKEN, PAWAPAY_CALLBACK_URL
+#    WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_TEMPLATES (JSON, optionnel)
+#    FCM_PROJECT_ID, FCM_CLIENT_EMAIL, FCM_PRIVATE_KEY (PEM, \n échappés)
 
-# 3. Base de données (migrations 0001→0005) : via le connecteur Supabase
+# 3. Base de données (migrations 0001→0007) : via le connecteur Supabase
 #    ou le CLI : supabase db push   (fichiers supabase/migrations/*.sql)
 
 # 4. Données de démonstration (optionnel, 100 % fictif)
@@ -54,8 +58,10 @@ npm run dev                       # http://localhost:3000
 ## Tests & qualité
 
 ```bash
-npx vitest run      # 55 tests : transitions de statut, décimales/frais (BUY+SELL),
-                    #            TOTP, validation d'adresses BTC/ETH/TRON/SOL, SHA-256
+npx vitest run      # 79 tests : transitions de statut, décimales/frais (BUY+SELL),
+                    #            TOTP, adresses BTC/ETH/TRON/SOL, SHA-256,
+                    #            PawaPay (corps/contrôle montant), WhatsApp (E.164,
+                    #            templates), FCM (JWT RS256, corps message)
 npx tsc --noEmit    # typage strict — 0 erreur
 npm run build       # build production
 ```
@@ -85,7 +91,7 @@ src/
 │                            ledger (partie double), pricing, authz, totp, audit,
 │                            notifications, users, ratelimit, errors
 supabase/
-├── migrations/0001…0005    Schéma + RLS + seed (32 tables, 29 transitions, 22 perms)
+├── migrations/0001…0007    Schéma + RLS + seed (35 tables, 29 transitions, 22 perms)
 └── seed-demo.sql            Données de démonstration fictives (idempotent)
 tests/                       Vitest — statuts, finances, TOTP, wallets
 docs/                        architecture.md · database-schema.md · ui-mockups.md
@@ -112,13 +118,25 @@ docs/                        architecture.md · database-schema.md · ui-mockups
 
 ## Déploiement
 
-1. **Supabase** : créer le projet, appliquer `supabase/migrations/0001→0005`
+1. **Supabase** : créer le projet, appliquer `supabase/migrations/0001→0007`
    (dans l'ordre), optionnellement `seed-demo.sql` en staging.
    Config Auth : `site_url` + `uri_allow_list` = domaine de production.
 2. **Variables** : `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
    `SUPABASE_SERVICE_ROLE_KEY` (serveur uniquement), `NEXT_PUBLIC_APP_URL`,
    `MGX_ENCRYPTION_KEY` (clés de chiffrement des secrets 2FA — à ne jamais perdre),
    `TZ` (défaut `Africa/Kigali`).
+   **Canaux v3 (optionnels)** — secrets serveur uniquement, activation runtime dans
+   Réglages → Canaux (désactivés par défaut) :
+   - *PawaPay* : `PAWAPAY_API_BASE` (`https://api.pawapay.io`), `PAWAPAY_API_TOKEN`
+     (dashboard PawaPay), `PAWAPAY_CALLBACK_URL` (URL publique du webhook
+     `/api/webhooks/pawapay`) — whitelist IP provider pour le webhook.
+   - *WhatsApp* : `WHATSAPP_TOKEN` (Meta System User), `WHATSAPP_PHONE_NUMBER_ID`,
+     optionnel `WHATSAPP_TEMPLATES` (JSON de surcharge des noms de templates
+     approuvés : `payment_submitted`, `payment_confirmed`, `payment_rejected`,
+     `crypto_sent`, `order_completed`, `refund_completed` — paramètre `{1}` =
+     référence commande).
+   - *Push APK* : `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`
+     (clé PEM du compte de service Firebase, `\n` échappés).
 3. **Vercel** (ou tout hébergeur Node) : build `next build`, runtime Node 20+.
    Aucun worker requis pour le MVP (le suivi de confirmations est manuel/admin).
 4. **Après mise en production** : désactiver `mailer_autoconfirm`, acturer la

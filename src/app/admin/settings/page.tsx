@@ -32,9 +32,14 @@ interface SettingsData {
     label: string | null;
     isActive: boolean;
   }[];
+  channels: {
+    pawapay: { enabled: boolean; configured: boolean; baseUrl: string | null };
+    whatsapp: { enabled: boolean; configured: boolean; templates: string[] };
+    push: { enabled: boolean; configured: boolean; activeTokens: number };
+  };
 }
 
-type Tab = "general" | "rates" | "fees" | "accounts" | "networks" | "2fa";
+type Tab = "general" | "rates" | "fees" | "accounts" | "networks" | "channels" | "2fa";
 
 export default function AdminSettingsPage() {
   const searchParams = useSearchParams();
@@ -68,6 +73,13 @@ export default function AdminSettingsPage() {
   const [totpCode, setTotpCodeLocal] = useState("");
   const [copied, setCopied] = useState(false);
 
+  // Canaux sortants (v3)
+  const [chForm, setChForm] = useState({
+    pawapayEnabled: false,
+    whatsappEnabled: false,
+    pushEnabled: false,
+  });
+
   const load = useCallback(() => {
     api
       .get<SettingsData>("/api/admin/settings")
@@ -97,6 +109,11 @@ export default function AdminSettingsPage() {
           };
         }
         setDepositEdits(dep);
+        setChForm({
+          pawapayEnabled: Boolean(d.channels?.pawapay?.enabled),
+          whatsappEnabled: Boolean(d.channels?.whatsapp?.enabled),
+          pushEnabled: Boolean(d.channels?.push?.enabled),
+        });
       })
       .catch((e) => setError(e instanceof RequestError ? e.message : "Chargement impossible"));
   }, []);
@@ -155,6 +172,7 @@ export default function AdminSettingsPage() {
     { id: "fees", label: "Frais" },
     { id: "accounts", label: "Comptes Mobile Money" },
     { id: "networks", label: "Réseaux" },
+    { id: "channels", label: "Canaux" },
     { id: "2fa", label: "Sécurité (2FA)" },
   ];
 
@@ -590,6 +608,82 @@ export default function AdminSettingsPage() {
               {busy ? <Spinner className="h-4 w-4 text-white" /> : null} Enregistrer les adresses
             </button>
           </div>
+        </div>
+      )}
+
+      {/* ===== CANAUX (PawaPay / WhatsApp / Push) ===== */}
+      {tab === "channels" && data && (
+        <div className="card space-y-4 p-5">
+          <h2 className="font-bold text-slate-50">Canaux de notification et de paiement</h2>
+          <p className="text-xs text-slate-400">
+            Activation par canal — les secrets (jetons provider) vivent uniquement dans les
+            variables d&apos;environnement du serveur, jamais dans la base ni le navigateur.
+          </p>
+          {(
+            [
+              {
+                key: "pawapayEnabled" as const,
+                title: "PawaPay (Mobile Money)",
+                desc: "Paiement push : le client valide le débit sur son téléphone, le webhook re-vérifie le statut côté provider avant tout effet.",
+                st: data.channels.pawapay,
+              },
+              {
+                key: "whatsappEnabled" as const,
+                title: "WhatsApp (Meta Cloud API)",
+                desc:
+                  "Modèles approuvés requis — templates : " +
+                  (data.channels.whatsapp.templates.join(", ") || "aucun"),
+                st: data.channels.whatsapp,
+              },
+              {
+                key: "pushEnabled" as const,
+                title: "Push mobile (Firebase Cloud Messaging)",
+                desc: `Jetons d'appareils actifs : ${data.channels.push.activeTokens} — envois best-effort vers l'APK.`,
+                st: data.channels.push,
+              },
+            ]
+          ).map((c) => (
+            <div
+              key={c.key}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 p-4"
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-slate-50">{c.title}</p>
+                <p className="text-xs text-slate-400">{c.desc}</p>
+                <p className="mt-1 text-[11px] font-bold">
+                  <span className={c.st.configured ? "text-emerald-400" : "text-orange-400"}>
+                    {c.st.configured ? "● Configuré (variables OK)" : "● Variables manquantes"}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={chForm[c.key]}
+                disabled={busy || !c.st.configured}
+                onClick={() =>
+                  save({ channels: { ...chForm, [c.key]: !chForm[c.key] } }, "Canal mis à jour")
+                }
+                className={`relative h-7 w-14 shrink-0 rounded-full transition ${
+                  chForm[c.key] ? "bg-emerald-500" : "bg-slate-600"
+                } ${!c.st.configured ? "opacity-50" : ""}`}
+              >
+                <span
+                  className={`absolute top-1 h-5 w-5 rounded-full bg-white transition ${
+                    chForm[c.key] ? "left-8" : "left-1"
+                  }`}
+                />
+              </button>
+            </div>
+          ))}
+          <button
+            onClick={() => save({ channels: chForm }, "Canaux enregistrés")}
+            disabled={busy}
+            className="btn-primary"
+          >
+            {busy && <Spinner className="h-4 w-4 text-white" />}
+            Enregistrer l&apos;état des canaux
+          </button>
         </div>
       )}
 
