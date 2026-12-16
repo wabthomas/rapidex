@@ -78,8 +78,8 @@ export default function KycPage() {
       <div className="flex items-center gap-3">
         <IdCard size={26} className="text-accent-600" />
         <div>
-          <h1 className="text-2xl font-black text-navy-900">Vérification d&apos;identité</h1>
-          <p className="text-sm text-slate-500">Requise au-delà de 1 000 000 RWF de commandes.</p>
+          <h1 className="text-2xl font-black text-slate-50">Vérification d&apos;identité</h1>
+          <p className="text-sm text-slate-400">Requise au-delà de 1 000 000 RWF de commandes.</p>
         </div>
       </div>
 
@@ -88,13 +88,13 @@ export default function KycPage() {
       {status === "APPROVED" ? (
         <div className="card border-t-4 border-t-emerald-500 p-6 text-center">
           <ShieldCheck size={40} className="mx-auto text-emerald-500" />
-          <p className="mt-3 font-bold text-navy-900">Identité vérifiée ✓</p>
-          <p className="mt-1 text-sm text-slate-600">Votre compte est pleinement habilité.</p>
+          <p className="mt-3 font-bold text-slate-50">Identité vérifiée ✓</p>
+          <p className="mt-1 text-sm text-slate-400">Votre compte est pleinement habilité.</p>
         </div>
       ) : status === "PENDING" ? (
         <div className="card border-t-4 border-t-orange-500 p-6 text-center">
-          <p className="font-bold text-orange-800">Vérification en cours</p>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="font-bold text-orange-300">Vérification en cours</p>
+          <p className="mt-1 text-sm text-slate-400">
             Nos agents examinent vos documents. Vous serez notifié de la décision.
           </p>
         </div>
@@ -171,7 +171,7 @@ export default function KycPage() {
             </div>
           </div>
 
-          <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
+          <p className="rounded-xl bg-slate-800/60 p-3 text-xs text-slate-400">
             Vos documents sont stockés dans un espace privé et visibles uniquement par nos agents
             de vérification. JPG, PNG ou WEBP · 5 Mo max.
           </p>

@@ -1,11 +1,12 @@
 import { apiHandler } from "@/lib/api/http";
-import { getCatalog } from "@/lib/services/pricing";
+import { getCatalog, getMarkets } from "@/lib/services/pricing";
 
-/** GET /api/catalog — cryptomonnaies + réseaux compatibles (formulaire d'achat). */
+/** GET /api/catalog — cryptomonnaies + réseaux compatibles + marchés (taux, var. 24 h). */
 export async function GET() {
   return apiHandler(async () => {
-    const catalog = await getCatalog();
+    const [catalog, markets] = await Promise.all([getCatalog(), getMarkets()]);
     return {
+      markets,
       cryptocurrencies: catalog.cryptocurrencies.map((c) => ({
         id: c.id,
         symbol: c.symbol,

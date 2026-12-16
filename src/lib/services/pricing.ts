@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { computeQuote, type Quote } from "@/lib/domain/money";
+import { computeQuote, computeSellQuote, type Quote } from "@/lib/domain/money";
 import { badRequest, notFound } from "@/lib/services/errors";
 import type { CryptocurrencyRow, NetworkRow } from "@/lib/types/db";
 
@@ -97,6 +97,11 @@ export interface QuoteResult extends Quote {
   maxOrderFiat: string;
   minCrypto: string;
   maxCrypto: string | null;
+  side: "BUY" | "SELL";
+  /** VENTE : montant fiat crédité au client (brut − frais) */
+  payoutFiat?: string;
+  /** VENTE : fin de garantie du taux */
+  rateExpiresAt?: string;
 }
 
 /**
@@ -107,7 +112,9 @@ export async function getQuote(params: {
   cryptoSymbol: string;
   networkCode: string;
   cryptoAmount: string;
+  side?: "BUY" | "SELL";
 }): Promise<QuoteResult & { crypto: CryptocurrencyRow; network: NetworkRow }> {
+  const side = params.side ?? "BUY";
   const supabase = createAdminClient();
   const symbol = params.cryptoSymbol.toUpperCase();
   const netCode = params.networkCode.toUpperCase();
@@ -138,22 +145,41 @@ export async function getQuote(params: {
   const rateRow = await getActiveRate(crypto.id, currency);
   if (!rateRow) throw badRequest(`Aucun taux actif pour ${symbol}/${currency}`);
 
-  const quote = computeQuote(
-    {
-      cryptoAmount: params.cryptoAmount,
-      rate: rateRow.rate,
-      feePercentage: fees.percentage,
-      fixedFee: fees.fixed,
-      minFeeFloor: fees.floor,
-    },
-    currency,
-  );
+  const quoteInput = {
+    cryptoAmount: params.cryptoAmount,
+    rate: rateRow.rate,
+    feePercentage: fees.percentage,
+    fixedFee: fees.fixed,
+    minFeeFloor: fees.floor,
+  };
 
   const minOrderFiat = String(settings["min_order_fiat"] ?? "0");
   const maxOrderFiat = String(settings["max_order_fiat"] ?? "1000000000");
 
+  if (side === "SELL") {
+    const sell = computeSellQuote(quoteInput, currency);
+    const ttl = Number(settings["sell_rate_ttl_seconds"] ?? 900);
+    return {
+      ...sell,
+      side,
+      payoutFiat: sell.payoutFiat,
+      rateExpiresAt: new Date(Date.now() + ttl * 1000).toISOString(),
+      rateId: rateRow.id,
+      feePercentage: fees.percentage,
+      minOrderFiat,
+      maxOrderFiat,
+      minCrypto: crypto.min_order_amount,
+      maxCrypto: crypto.max_order_amount,
+      crypto,
+      network,
+    };
+  }
+
+  const quote = computeQuote(quoteInput, currency);
+
   return {
     ...quote,
+    side,
     rateId: rateRow.id,
     feePercentage: fees.percentage,
     minOrderFiat,
@@ -163,4 +189,79 @@ export async function getQuote(params: {
     crypto,
     network,
   };
+}
+
+export interface MarketTick {
+  symbol: string;
+  name: string;
+  decimals: number;
+  /** Taux actif : 1 crypto = rate unités fiat */
+  rate: string;
+  /** Variation % sur 24 h — calculée sur l'historique réel des taux (null si insuffisant) */
+  change24hPct: string | null;
+  fiatCurrency: string;
+}
+
+/**
+ * Liste de marchés pour l'accueil / l'écran Marchés :
+ * taux actif de chaque crypto + variation 24 h dérivée de l'historique
+ * `exchange_rates` (jamais aléatoire — source = configuration admin).
+ */
+export async function getMarkets(): Promise<MarketTick[]> {
+  const supabase = createAdminClient();
+  const settings = await getSettings();
+  const currency = String(settings["default_currency"] ?? "RWF");
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const dayAgoIso = new Date(nowMs - 24 * 3600 * 1000).toISOString();
+
+  const [cryptoRes, activeRes, baseRes] = await Promise.all([
+    supabase
+      .from("cryptocurrencies")
+      .select("id, symbol, name, decimals")
+      .eq("is_active", true)
+      .order("sort_order"),
+    supabase
+      .from("exchange_rates")
+      .select("crypto_id, rate, effective_from")
+      .eq("quote_currency", currency)
+      .lte("effective_from", nowIso)
+      .or(`effective_to.is.null,effective_to.gt.${nowIso}`)
+      .order("effective_from", { ascending: false }),
+    supabase
+      .from("exchange_rates")
+      .select("crypto_id, rate, effective_from")
+      .eq("quote_currency", currency)
+      .lte("effective_from", dayAgoIso)
+      .order("effective_from", { ascending: false }),
+  ]);
+  if (cryptoRes.error || activeRes.error || baseRes.error) {
+    throw badRequest("Lecture des marchés impossible");
+  }
+
+  const activeBy = new Map<string, string>();
+  for (const r of activeRes.data ?? []) if (!activeBy.has(r.crypto_id)) activeBy.set(r.crypto_id, r.rate);
+  const baseBy = new Map<string, string>();
+  for (const r of baseRes.data ?? []) if (!baseBy.has(r.crypto_id)) baseBy.set(r.crypto_id, r.rate);
+
+  const out: MarketTick[] = [];
+  for (const c of cryptoRes.data ?? []) {
+    const rate = activeBy.get(c.id);
+    if (!rate) continue;
+    const base = baseBy.get(c.id);
+    let change24hPct: string | null = null;
+    if (base) {
+      const pct = ((Number(rate) - Number(base)) / Number(base)) * 100;
+      if (Number.isFinite(pct)) change24hPct = pct.toFixed(2);
+    }
+    out.push({
+      symbol: c.symbol,
+      name: c.name,
+      decimals: c.decimals,
+      rate,
+      change24hPct,
+      fiatCurrency: currency,
+    });
+  }
+  return out;
 }

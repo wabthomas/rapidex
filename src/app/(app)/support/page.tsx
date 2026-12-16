@@ -64,8 +64,8 @@ export default function SupportPage() {
       <div className="flex items-center gap-3">
         <LifeBuoy size={26} className="text-accent-600" />
         <div>
-          <h1 className="text-2xl font-black text-navy-900">Assistance &amp; réclamations</h1>
-          <p className="text-sm text-slate-500">Nous répondons sous 24 h ouvrables.</p>
+          <h1 className="text-2xl font-black text-slate-50">Assistance &amp; réclamations</h1>
+          <p className="text-sm text-slate-400">Nous répondons sous 24 h ouvrables.</p>
         </div>
       </div>
 
@@ -73,21 +73,21 @@ export default function SupportPage() {
 
       {/* FAQ */}
       <section className="card overflow-hidden">
-        <div className="border-b border-slate-100 px-5 py-4 font-bold text-navy-900">
+        <div className="border-b border-slate-800 px-5 py-4 font-bold text-slate-50">
           Questions fréquentes
         </div>
         <ul>
           {FAQ.map((f, i) => (
-            <li key={i} className="border-b border-slate-50 last:border-0">
+            <li key={i} className="border-b border-slate-800 last:border-0">
               <button
                 onClick={() => setOpen(open === i ? null : i)}
-                className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left text-sm font-medium text-slate-300 hover:bg-slate-800/60"
               >
                 {f.q}
-                <span className="text-slate-400">{open === i ? "−" : "+"}</span>
+                <span className="text-slate-500">{open === i ? "−" : "+"}</span>
               </button>
               {open === i && (
-                <p className="px-5 pb-4 text-sm leading-relaxed text-slate-600">{f.a}</p>
+                <p className="px-5 pb-4 text-sm leading-relaxed text-slate-400">{f.a}</p>
               )}
             </li>
           ))}
@@ -96,7 +96,7 @@ export default function SupportPage() {
 
       {/* Formulaire */}
       <form onSubmit={submit} className="card space-y-4 p-5">
-        <h2 className="flex items-center gap-2 font-bold text-navy-900">
+        <h2 className="flex items-center gap-2 font-bold text-slate-50">
           <MessageSquare size={16} /> Envoyer une réclamation
         </h2>
         <div>
@@ -145,7 +145,7 @@ export default function SupportPage() {
       </form>
 
       <div className="card flex items-center justify-between p-4 text-sm">
-        <span className="flex items-center gap-2 text-slate-600">
+        <span className="flex items-center gap-2 text-slate-400">
           <Mail size={16} /> support@mg-exchange.example
         </span>
         <Link href="/transactions" className="font-medium text-accent-600 hover:underline">

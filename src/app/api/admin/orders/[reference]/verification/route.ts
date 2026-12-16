@@ -23,11 +23,21 @@ const schema = z.object({
   justification: z.string().trim().min(5, "Justification obligatoire (min. 5 caractères)").max(2000),
   amountReceived: z.preprocess(
     emptyToUndef,
-    z.coerce.string().trim().regex(/^\d+(\.\d{1,2})?$/, "Montant reçu invalide (2 décimales max)").optional(),
+    // BUY : fiat (2 déc. contrôlés par le service) · SELL : crypto (≤ 18 déc.)
+    z.coerce.string().trim().regex(/^\d+(\.\d{1,18})?$/, "Montant reçu invalide").optional(),
   ),
   verifiedReference: z.preprocess(
     emptyToUndef,
     z.string().trim().min(3, "Référence vérifiée trop courte (min. 3 caractères)").max(60).optional(),
+  ),
+  depositTxid: z.preprocess(
+    emptyToUndef,
+    z
+      .string()
+      .trim()
+      .min(8, "TXID trop court (8 caractères min)")
+      .max(128, "TXID trop long (128 caractères max)")
+      .optional(),
   ),
 });
 
@@ -63,6 +73,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ reference: str
       justification: input.justification,
       amountReceived: input.amountReceived,
       verifiedReference: input.verifiedReference,
+      depositTxid: input.depositTxid,
     });
 
     return { success: true };

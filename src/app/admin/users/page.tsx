@@ -55,8 +55,8 @@ export default function AdminUsersPage() {
         <div className="flex items-center gap-3">
           <Users size={26} className="text-accent-600" />
           <div>
-            <h1 className="text-2xl font-black text-navy-900">Utilisateurs</h1>
-            <p className="text-sm text-slate-500">Comptes clients de la plateforme.</p>
+            <h1 className="text-2xl font-black text-slate-50">Utilisateurs</h1>
+            <p className="text-sm text-slate-400">Comptes clients de la plateforme.</p>
           </div>
         </div>
         <form
@@ -66,7 +66,7 @@ export default function AdminUsersPage() {
           }}
           className="relative"
         >
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             className="input pl-9"
             placeholder="Email, nom, téléphone…"
@@ -84,7 +84,7 @@ export default function AdminUsersPage() {
         <div className="card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+              <thead className="bg-slate-800/60 text-xs uppercase tracking-wide text-slate-400">
                 <tr>
                   <th className="px-4 py-3">Client</th>
                   <th className="px-4 py-3">Téléphone</th>
@@ -95,12 +95,12 @@ export default function AdminUsersPage() {
                   <th className="px-4 py-3" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-800">
                 {rows.map((u) => (
-                  <tr key={u.id} className="hover:bg-slate-50">
+                  <tr key={u.id} className="hover:bg-slate-800/60">
                     <td className="px-4 py-3">
-                      <p className="font-medium text-navy-900">{u.fullName ?? "—"}</p>
-                      <p className="text-xs text-slate-500">{u.email}</p>
+                      <p className="font-medium text-slate-50">{u.fullName ?? "—"}</p>
+                      <p className="text-xs text-slate-400">{u.email}</p>
                     </td>
                     <td className="px-4 py-3 font-mono text-xs">{u.phone ?? "—"}</td>
                     <td className="px-4 py-3 text-xs">{u.country ?? "—"}</td>
@@ -111,7 +111,7 @@ export default function AdminUsersPage() {
                             ? "text-emerald-600"
                             : u.kycStatus === "PENDING"
                               ? "text-orange-600"
-                              : "text-slate-400"
+                              : "text-slate-500"
                         }`}
                       >
                         {u.kycStatus}
@@ -126,15 +126,15 @@ export default function AdminUsersPage() {
                         {u.status}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-500">{fmtDate(u.createdAt)}</td>
+                    <td className="px-4 py-3 text-xs text-slate-400">{fmtDate(u.createdAt)}</td>
                     <td className="px-4 py-3 text-right">
                       <button
                         disabled={busy}
                         onClick={() => toggleStatus(u)}
                         className={`px-2.5 py-1.5 text-[11px] font-bold ${
                           u.status === "ACTIVE"
-                            ? "rounded-lg bg-red-50 text-red-700 hover:bg-red-100"
-                            : "rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                            ? "rounded-lg bg-red-500/15 text-red-300 hover:bg-red-100"
+                            : "rounded-lg bg-emerald-500/15 text-emerald-300 hover:bg-emerald-100"
                         }`}
                       >
                         {u.status === "ACTIVE" ? "Suspendre" : "Réactiver"}
@@ -144,7 +144,7 @@ export default function AdminUsersPage() {
                 ))}
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                    <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                       Aucun utilisateur.
                     </td>
                   </tr>

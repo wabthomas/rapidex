@@ -234,3 +234,79 @@ Transitions critiques et leurs gardiens :
 | `docs/ui-mockups.md` | Maquettes UI/UX (tokens, navigation, wireframes) |
 | `docs/api.md` | Contrat de l'API REST |
 | `docs/deployment.md` | Guide de déploiement, sauvegardes, checklists sécurité |
+
+---
+
+## 11. v2 — Thème dark « exchange » + flux VENTE (SELL)
+
+> Ajouté le 2026-12-16 (prompt v2 validé). Ne remplace pas les sections 1-10 ;
+> les règles de sécurité et la machine à états restent inchangées.
+
+### 11.1 Refonte UI dark (Lot 1)
+
+- **Palette** : surfaces sombres dérivées du bleu nuit (`navy-950 #050b16` fond,
+  cartes `#0f172a`/slate-900, texte slate-100/300), accents cyan conservés,
+  vert/orange/rouge inchangés. Tokens dans `globals.css` (`@theme` + classes
+  `.card`, `.input`, `.btn-*`) — **aucune logique métier touchée**.
+- **Nouveaux écrans** : `Marchés` (liste prix RWF + variation 24 h calculée sur
+  l'historique `exchange_rates` réel, jamais aléatoire), `Portfolio` (valeur
+  dérivée des commandes, allocation — pas de wallet custodial), Accueil enrichi
+  (valeur totale + actions rapides + mini-marché + dernières commandes).
+- **Navigation** : bottom nav 5 onglets (Accueil, Marchés, Acheter, Transactions,
+  Profil), sidebar desktop alignée. Hors scope : Futures, Chat, Earn, Discover,
+  scanner, social.
+
+### 11.2 Flux VENTE — crypto → Mobile Money (Lot 2)
+
+Le client vend de la crypto : il l'envoie sur **notre adresse de dépôt** (par
+réseau, configurable en admin), l'admin vérifie la réception **on-chain**, puis
+crédite le **MoMo du client**. La machine à états (13 statuts) est réutilisée
+avec la sémantique SELL suivante (documentée, historisée comme le BUY) :
+
+| Statut | Sens SELL |
+|---|---|
+| `PAYMENT_PENDING` | Instructions de dépôt : adresse + montant exact + réseau + délai |
+| `PAYMENT_SUBMITTED` | Client déclare le dépôt (TXID optionnel) |
+| `PAYMENT_UNDER_REVIEW` | Admin vérifie la réception on-chain (explorer) |
+| `PAYMENT_RECEIVED` | **Crypto reçue** (validation financière, écriture ledger) |
+| `CRYPTO_PROCESSING` | Préparation du crédit Mobile Money |
+| `CRYPTO_BROADCAST` | MoMo envoyé (référence opérateur enregistrée) |
+| `BLOCKCHAIN_CONFIRMING` | Confirmation du crédit côté opérateur |
+| `COMPLETED` | Client crédité — terminé |
+| `REJECTED / DISPUTED / REFUND_PENDING / REFUNDED` | Annulation ou renvoi de la crypto au client (TXID de remboursement tracé) |
+
+**Garanties identiques au BUY** : double validation admin (documentaire +
+financière) avec justification obligatoire, aucune confirmation sans réalité
+on-chain constatée, audit `audit_logs`, notifications, RBAC + 2FA.
+
+**Côté client** : formulaire Vendre (quote SELL : prix d'achat = taux − frais,
+taux garanti `rate_expires_at`), confirmation d'adresse de dépôt, instructions,
+« J'ai effectué le dépôt » (TXID optionnel), suivi 4 étapes.
+
+**Côté admin** : file « Ventes à créditer » → dossier (contrôle explorer +
+saisie du montant crypto reçu + TXID) → formulaire payout MoMo (opérateur,
+numéro client pré-rempli, montant = brut − frais, référence, date) →
+confirmation du crédit → `COMPLETED`.
+
+### 11.3 Écritures comptables SELL (partie double, équilibrée par contrainte SQL)
+
+1. **Crypto reçue** (`PAYMENT_UNDER_REVIEW → PAYMENT_RECEIVED`) :
+   Dr `1100_CRYPTO_INVENTORY` (brut) / Cr `4010_EXCHANGE_FEES` (frais) /
+   Cr `2010_CUSTOMER_PAYABLE` (brut − frais — dette envers le client).
+2. **MoMo envoyé** (`CRYPTO_PROCESSING → CRYPTO_BROADCAST`) :
+   Dr `2010_CUSTOMER_PAYABLE` (brut − frais) / Cr `1010_MOMO_CASH` (brut − frais).
+3. **Remboursement crypto** (voie REFUNDED) : inversion complète de l'écriture 1
+   via `4900_REFUND_CLEARING` si nécessaire — aucun revenu conservé.
+
+### 11.4 Garde-fous spécifiques SELL
+
+- `exchange_orders.deposit_txid_norm` **unique** (partiel) : un TXID de dépôt
+  ne peut servir qu'à une seule commande.
+- `deposit_addresses` : une adresse de dépôt active par réseau, saisie/validée
+  par l'admin (jamais générée par le code — aucune clé privée).
+- `fiat_payouts` : 1 payout actif par commande (index partiel unique), référence
+  opérateur obligatoire, montant = brut − frais contrôlé.
+- Quote SELL : `rate_expires_at` (garantie de taux) + bornes min/max + frais.
+- Les montants crypto reçus sont saisis par l'admin (`deposit_amount
+  numeric(36,18)`) et comparés au montant attendu (écart → décision
+  `AMOUNT_MISMATCH`, jamais de forçage silencieux).

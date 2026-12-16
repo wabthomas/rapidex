@@ -100,19 +100,19 @@ export const STATUS_LABELS: Record<OrderStatus, string> = {
 
 /** Couleurs de badge (classes Tailwind). */
 export const STATUS_COLORS: Record<OrderStatus, string> = {
-  DRAFT: "bg-slate-100 text-slate-700",
-  PAYMENT_PENDING: "bg-orange-100 text-orange-700",
-  PAYMENT_SUBMITTED: "bg-amber-100 text-amber-800",
-  PAYMENT_UNDER_REVIEW: "bg-cyan-100 text-cyan-800",
-  PAYMENT_RECEIVED: "bg-emerald-100 text-emerald-800",
-  CRYPTO_PROCESSING: "bg-blue-100 text-blue-700",
-  CRYPTO_BROADCAST: "bg-indigo-100 text-indigo-700",
-  BLOCKCHAIN_CONFIRMING: "bg-violet-100 text-violet-700",
-  COMPLETED: "bg-green-100 text-green-800",
-  REJECTED: "bg-red-100 text-red-700",
-  DISPUTED: "bg-rose-100 text-rose-800",
-  REFUND_PENDING: "bg-orange-100 text-orange-800",
-  REFUNDED: "bg-slate-200 text-slate-800",
+  DRAFT: "bg-slate-500/20 text-slate-300",
+  PAYMENT_PENDING: "bg-orange-500/20 text-orange-300",
+  PAYMENT_SUBMITTED: "bg-amber-500/20 text-amber-300",
+  PAYMENT_UNDER_REVIEW: "bg-cyan-500/20 text-cyan-300",
+  PAYMENT_RECEIVED: "bg-emerald-500/20 text-emerald-300",
+  CRYPTO_PROCESSING: "bg-blue-500/20 text-blue-300",
+  CRYPTO_BROADCAST: "bg-indigo-500/20 text-indigo-300",
+  BLOCKCHAIN_CONFIRMING: "bg-violet-500/20 text-violet-300",
+  COMPLETED: "bg-green-500/20 text-green-300",
+  REJECTED: "bg-red-500/20 text-red-300",
+  DISPUTED: "bg-rose-500/20 text-rose-300",
+  REFUND_PENDING: "bg-orange-500/20 text-orange-300",
+  REFUNDED: "bg-slate-600/40 text-slate-300",
 };
 
 /**

@@ -53,10 +53,10 @@ function ResetContent() {
 
   return (
     <div className="card p-7">
-      <h1 className="text-2xl font-black text-navy-900">
+      <h1 className="text-2xl font-black text-slate-50">
         {hasToken ? "Nouveau mot de passe" : "Mot de passe oublié"}
       </h1>
-      <p className="mt-1 text-sm text-slate-500">
+      <p className="mt-1 text-sm text-slate-400">
         {hasToken
           ? "Choisissez un nouveau mot de passe pour votre compte."
           : "Nous vous enverrons un lien sécurisé de réinitialisation."}

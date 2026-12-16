@@ -25,6 +25,13 @@ interface SettingsData {
   }[];
   paymentMethods: { code: string; name: string }[];
   networks: { id: string; code: string; name: string; confirmationsRequired: number; isActive: boolean }[];
+  depositAddresses: {
+    id: string;
+    networkCode: string;
+    address: string;
+    label: string | null;
+    isActive: boolean;
+  }[];
 }
 
 type Tab = "general" | "rates" | "fees" | "accounts" | "networks" | "2fa";
@@ -51,6 +58,11 @@ export default function AdminSettingsPage() {
     instructions: "",
   });
 
+  // Adresses de dépôt plateforme (VENTE)
+  const [depositEdits, setDepositEdits] = useState<
+    Record<string, { id?: string; address: string; label: string; isActive: boolean }>
+  >({});
+
   // 2FA
   const [setup, setSetup] = useState<{ secret: string; otpauth: string; qrDataUrl?: string } | null>(null);
   const [totpCode, setTotpCodeLocal] = useState("");
@@ -72,6 +84,19 @@ export default function AdminSettingsPage() {
         const f: Record<string, string> = {};
         for (const fee of d.fees) f[fee.code] = fee.percentage;
         setFees(f);
+        const dep: Record<string, { id?: string; address: string; label: string; isActive: boolean }> = {};
+        for (const n of d.networks) {
+          const existing = (d.depositAddresses ?? []).find(
+            (a) => a.networkCode === n.code && a.isActive,
+          );
+          dep[n.code] = {
+            id: existing?.id,
+            address: existing?.address ?? "",
+            label: existing?.label ?? "",
+            isActive: Boolean(existing),
+          };
+        }
+        setDepositEdits(dep);
       })
       .catch((e) => setError(e instanceof RequestError ? e.message : "Chargement impossible"));
   }, []);
@@ -139,8 +164,8 @@ export default function AdminSettingsPage() {
       <div className="flex items-center gap-3">
         <Settings size={26} className="text-accent-600" />
         <div>
-          <h1 className="text-2xl font-black text-navy-900">Paramètres</h1>
-          <p className="text-sm text-slate-500">Taux, frais, comptes bénéficiaires, réseaux, sécurité.</p>
+          <h1 className="text-2xl font-black text-slate-50">Paramètres</h1>
+          <p className="text-sm text-slate-400">Taux, frais, comptes bénéficiaires, réseaux, sécurité.</p>
         </div>
       </div>
 
@@ -152,7 +177,7 @@ export default function AdminSettingsPage() {
             key={t.id}
             onClick={() => setTab(t.id)}
             className={`rounded-full px-3.5 py-1.5 text-xs font-semibold ${
-              tab === t.id ? "bg-navy-800 text-white" : "border border-slate-200 bg-white text-slate-600"
+              tab === t.id ? "bg-navy-800 text-white" : "border border-slate-700 bg-slate-900 text-slate-400"
             }`}
           >
             {t.label}
@@ -163,7 +188,7 @@ export default function AdminSettingsPage() {
       {/* ===== Général ===== */}
       {tab === "general" && data && (
         <div className="card space-y-4 p-5">
-          <h2 className="font-bold text-navy-900">Paramètres généraux</h2>
+          <h2 className="font-bold text-slate-50">Paramètres généraux</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="label">Délai de paiement (minutes)</label>
@@ -208,7 +233,7 @@ export default function AdminSettingsPage() {
               />
             </div>
           </div>
-          <p className="rounded-xl bg-orange-50 p-3 text-xs text-orange-800">
+          <p className="rounded-xl bg-orange-500/15 p-3 text-xs text-orange-300">
             Mode démonstration : {String(data.settings["demo_mode"]) === "true" ? "ACTIF — données fictives marquées" : "désactivé"}
           </p>
           <button
@@ -237,15 +262,15 @@ export default function AdminSettingsPage() {
       {/* ===== Taux ===== */}
       {tab === "rates" && data && (
         <div className="card space-y-4 p-5">
-          <h2 className="font-bold text-navy-900">Taux de change (RWF)</h2>
-          <p className="text-xs text-slate-500">
+          <h2 className="font-bold text-slate-50">Taux de change (RWF)</h2>
+          <p className="text-xs text-slate-400">
             Le taux est figé sur chaque commande au moment de sa création. La mise à jour clôture
             l&apos;ancien taux et ouvre le nouveau (historique conservé).
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             {Object.entries(data.rates).map(([key]) => (
               <div key={key} className="flex items-center gap-2">
-                <span className="w-24 shrink-0 text-sm font-bold text-navy-900">{key}</span>
+                <span className="w-24 shrink-0 text-sm font-bold text-slate-50">{key}</span>
                 <input
                   className="input"
                   value={rates[key] ?? ""}
@@ -277,13 +302,13 @@ export default function AdminSettingsPage() {
       {/* ===== Frais ===== */}
       {tab === "fees" && data && (
         <div className="card space-y-4 p-5">
-          <h2 className="font-bold text-navy-900">Frais</h2>
+          <h2 className="font-bold text-slate-50">Frais</h2>
           <div className="space-y-3">
             {data.fees.map((f) => (
-              <div key={f.code} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-100 p-3">
+              <div key={f.code} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-800 p-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-navy-900">{f.name}</p>
-                  <p className="text-xs text-slate-400">{f.code} · {f.fee_type}</p>
+                  <p className="text-sm font-bold text-slate-50">{f.name}</p>
+                  <p className="text-xs text-slate-500">{f.code} · {f.fee_type}</p>
                 </div>
                 {f.fee_type !== "FIXED" ? (
                   <div className="flex items-center gap-1">
@@ -292,12 +317,12 @@ export default function AdminSettingsPage() {
                       value={fees[f.code] ?? f.percentage}
                       onChange={(e) => setFees({ ...fees, [f.code]: e.target.value })}
                     />
-                    <span className="text-sm font-bold text-slate-500">%</span>
+                    <span className="text-sm font-bold text-slate-400">%</span>
                   </div>
                 ) : (
                   <span className="text-sm font-bold">{f.fixed_amount} RWF</span>
                 )}
-                <span className={`text-xs font-semibold ${f.is_active ? "text-emerald-600" : "text-slate-400"}`}>
+                <span className={`text-xs font-semibold ${f.is_active ? "text-emerald-600" : "text-slate-500"}`}>
                   {f.is_active ? "Actif" : "Inactif"}
                 </span>
               </div>
@@ -324,22 +349,22 @@ export default function AdminSettingsPage() {
       {tab === "accounts" && data && (
         <div className="space-y-4">
           <div className="card overflow-hidden">
-            <div className="border-b border-slate-100 px-5 py-3.5 font-bold text-navy-900">
+            <div className="border-b border-slate-800 px-5 py-3.5 font-bold text-slate-50">
               Comptes bénéficiaires (configurables)
             </div>
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-slate-800">
               {data.paymentAccounts.map((a) => (
                 <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
                   <div>
-                    <p className="text-sm font-bold text-navy-900">
+                    <p className="text-sm font-bold text-slate-50">
                       {a.methodName} — {a.label}
                     </p>
-                    <p className="font-mono text-sm text-slate-600">{a.accountNumber}</p>
-                    <p className="text-xs text-slate-400">
+                    <p className="font-mono text-sm text-slate-400">{a.accountNumber}</p>
+                    <p className="text-xs text-slate-500">
                       {a.accountHolderName} · {a.country}/{a.currency}
                     </p>
                   </div>
-                  <span className={`text-xs font-semibold ${a.isActive ? "text-emerald-600" : "text-slate-400"}`}>
+                  <span className={`text-xs font-semibold ${a.isActive ? "text-emerald-600" : "text-slate-500"}`}>
                     {a.isActive ? "Actif" : "Inactif"}
                   </span>
                 </li>
@@ -356,7 +381,7 @@ export default function AdminSettingsPage() {
             }}
             className="card space-y-3 p-5"
           >
-            <h3 className="font-bold text-navy-900">Ajouter un compte</h3>
+            <h3 className="font-bold text-slate-50">Ajouter un compte</h3>
             <div className="grid gap-3 sm:grid-cols-2">
               <select
                 className="input"
@@ -424,16 +449,16 @@ export default function AdminSettingsPage() {
       {/* ===== Réseaux ===== */}
       {tab === "networks" && data && (
         <div className="card space-y-3 p-5">
-          <h2 className="font-bold text-navy-900">Réseaux blockchain</h2>
-          <p className="text-xs text-slate-500">
+          <h2 className="font-bold text-slate-50">Réseaux blockchain</h2>
+          <p className="text-xs text-slate-400">
             Nombre de confirmations requis avant clôture automatique d&apos;une commande.
           </p>
           <div className="space-y-2">
             {data.networks.map((n) => (
-              <div key={n.code} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-100 p-3">
-                <span className="w-24 text-sm font-bold text-navy-900">{n.code}</span>
-                <span className="flex-1 text-xs text-slate-500">{n.name}</span>
-                <label className="flex items-center gap-1.5 text-xs text-slate-600">
+              <div key={n.code} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-800 p-3">
+                <span className="w-24 text-sm font-bold text-slate-50">{n.code}</span>
+                <span className="flex-1 text-xs text-slate-400">{n.name}</span>
+                <label className="flex items-center gap-1.5 text-xs text-slate-400">
                   Confirmations :
                   <input
                     type="number"
@@ -450,7 +475,7 @@ export default function AdminSettingsPage() {
                     }}
                   />
                 </label>
-                <span className={`text-xs font-semibold ${n.isActive ? "text-emerald-600" : "text-slate-400"}`}>
+                <span className={`text-xs font-semibold ${n.isActive ? "text-emerald-600" : "text-slate-500"}`}>
                   {n.isActive ? "Actif" : "Inactif"}
                 </span>
               </div>
@@ -474,23 +499,114 @@ export default function AdminSettingsPage() {
           >
             {busy ? <Spinner className="h-4 w-4 text-white" /> : null} Enregistrer
           </button>
+
+          {/* Adresses de dépôt (VENTE crypto → MoMo) */}
+          <div className="mt-6 border-t border-slate-800 pt-5">
+            <h3 className="font-bold text-slate-50">Adresses de dépôt plateforme (VENTE)</h3>
+            <p className="mt-1 text-xs text-slate-400">
+              Adresse vers laquelle les clients envoient leur crypto pour vendre. Une seule adresse
+              active par réseau — modifiez-la uniquement après contrôle de l&apos;adresse du wallet
+              opérateur (perte de fonds garantie en cas d&apos;erreur).
+            </p>
+            <div className="mt-3 space-y-2">
+              {data.networks.map((n) => {
+                const edit = depositEdits[n.code] ?? { address: "", label: "", isActive: false };
+                return (
+                  <div
+                    key={`dep-${n.code}`}
+                    className="rounded-xl border border-slate-800 p-3"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="w-24 text-sm font-bold text-slate-50">{n.code}</span>
+                      <input
+                        className="input flex-1 font-mono text-xs"
+                        placeholder="Adresse de dépôt (26 à 200 caractères)"
+                        value={edit.address}
+                        onChange={(e) =>
+                          setDepositEdits({
+                            ...depositEdits,
+                            [n.code]: { ...edit, address: e.target.value },
+                          })
+                        }
+                        spellCheck={false}
+                      />
+                      <input
+                        className="input w-40 text-xs"
+                        placeholder="Libellé (ex. Hot wallet)"
+                        value={edit.label}
+                        onChange={(e) =>
+                          setDepositEdits({
+                            ...depositEdits,
+                            [n.code]: { ...edit, label: e.target.value },
+                          })
+                        }
+                      />
+                      {edit.id && (
+                        <label className="flex items-center gap-1.5 text-xs text-slate-400">
+                          <input
+                            type="checkbox"
+                            checked={edit.isActive}
+                            onChange={(e) =>
+                              setDepositEdits({
+                                ...depositEdits,
+                                [n.code]: { ...edit, isActive: e.target.checked },
+                              })
+                            }
+                          />
+                          Active
+                        </label>
+                      )}
+                    </div>
+                    {edit.id && edit.address && (
+                      <p className="mt-1.5 text-[11px] text-slate-500">
+                        Actuellement : <span className="font-mono">{edit.address.slice(0, 28)}…</span>
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <button
+              disabled={busy}
+              onClick={() => {
+                const payload = Object.entries(depositEdits)
+                  .map(([networkCode, e]) => ({ networkCode, ...e }))
+                  .filter((e) => e.address.trim().length >= 26)
+                  .map((e) => ({
+                    id: e.id,
+                    networkCode: e.networkCode,
+                    address: e.address.trim(),
+                    label: e.label.trim() || undefined,
+                    isActive: e.isActive,
+                  }));
+                if (payload.length === 0) {
+                  setError("Renseignez au moins une adresse valide (26 caractères minimum)");
+                  return;
+                }
+                save({ depositAddresses: payload }, "Adresses de dépôt mises à jour");
+              }}
+              className="btn-primary mt-3"
+            >
+              {busy ? <Spinner className="h-4 w-4 text-white" /> : null} Enregistrer les adresses
+            </button>
+          </div>
         </div>
       )}
 
       {/* ===== 2FA ===== */}
       {tab === "2fa" && (
         <div className="card max-w-xl space-y-4 p-5">
-          <h2 className="flex items-center gap-2 font-bold text-navy-900">
+          <h2 className="flex items-center gap-2 font-bold text-slate-50">
             <KeyRound size={18} /> Authentification à deux facteurs (TOTP)
           </h2>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-slate-400">
             Obligatoire pour toutes les actions sensibles du back-office (validation de paiement,
             envois crypto, paramètres, remboursements).
           </p>
 
           {!setup ? (
             <div className="space-y-3">
-              <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
+              <p className="rounded-xl bg-slate-800/60 p-3 text-sm text-slate-400">
                 Étape 1 : générez un QR code et scannez-le avec Google Authenticator, Authy ou 1Password.
               </p>
               <button onClick={start2fa} disabled={busy} className="btn-primary">
@@ -500,12 +616,12 @@ export default function AdminSettingsPage() {
           ) : (
             <div className="space-y-4">
               <div className="rounded-xl border border-accent-200 bg-accent-50/50 p-4 space-y-4">
-                <p className="text-xs font-bold uppercase tracking-wide text-accent-700">
+                <p className="text-xs font-bold uppercase tracking-wide text-accent-400">
                   Étape 2 — scannez ce QR code avec Google Authenticator
                 </p>
                 {setup.qrDataUrl && (
                   <div className="flex justify-center">
-                    <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+                    <div className="rounded-2xl border border-slate-700 bg-slate-900 p-3 shadow-sm">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={setup.qrDataUrl}
@@ -518,11 +634,11 @@ export default function AdminSettingsPage() {
                   </div>
                 )}
                 <div className="border-t border-accent-200/70 pt-3">
-                  <p className="text-[11px] font-medium text-slate-600">
+                  <p className="text-[11px] font-medium text-slate-400">
                     Ou saisissez la clé manuellement (si vous ne pouvez pas scanner) :
                   </p>
                   <div className="mt-1.5 flex items-center gap-2">
-                    <code className="flex-1 break-all rounded-lg bg-white/80 px-2.5 py-1.5 font-mono text-xs font-bold text-navy-900">
+                    <code className="flex-1 break-all rounded-lg bg-slate-900/80 px-2.5 py-1.5 font-mono text-xs font-bold text-slate-50">
                       {setup.secret}
                     </code>
                     <button

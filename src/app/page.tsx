@@ -17,15 +17,15 @@ const FEATURES = [
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen bg-white">
+    <div className="min-h-screen bg-slate-900">
       {/* Header */}
-      <header className="sticky top-0 z-40 border-b border-slate-100 bg-white/90 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b border-slate-800 bg-slate-900/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
           <Logo />
-          <nav className="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex">
-            <a href="#fonctionnement" className="hover:text-navy-800">Fonctionnement</a>
-            <a href="#securite" className="hover:text-navy-800">Sécurité</a>
-            <a href="#tarifs" className="hover:text-navy-800">Tarifs</a>
+          <nav className="hidden items-center gap-6 text-sm font-medium text-slate-400 md:flex">
+            <a href="#fonctionnement" className="hover:text-slate-100">Fonctionnement</a>
+            <a href="#securite" className="hover:text-slate-100">Sécurité</a>
+            <a href="#tarifs" className="hover:text-slate-100">Tarifs</a>
           </nav>
           <div className="flex items-center gap-2">
             <Link href="/login" className="btn-secondary">Connexion</Link>
@@ -54,7 +54,7 @@ export default function HomePage() {
             <Link href="/register" className="btn-accent px-6 py-3 text-base">
               Commencer maintenant
             </Link>
-            <Link href="#fonctionnement" className="btn-secondary border-white/20 bg-white/5 px-6 py-3 text-base text-white hover:bg-white/10">
+            <Link href="#fonctionnement" className="btn-secondary border-white/20 bg-slate-900/5 px-6 py-3 text-base text-white hover:bg-slate-900/10">
               Comment ça marche
             </Link>
           </div>
@@ -67,7 +67,7 @@ export default function HomePage() {
             ].map(([v, l]) => (
               <div key={l}>
                 <dt className="text-3xl font-black text-accent-400">{v}</dt>
-                <dd className="mt-1 text-xs text-slate-400">{l}</dd>
+                <dd className="mt-1 text-xs text-slate-500">{l}</dd>
               </div>
             ))}
           </dl>
@@ -76,10 +76,10 @@ export default function HomePage() {
 
       {/* Fonctionnement */}
       <section id="fonctionnement" className="mx-auto max-w-6xl px-4 py-16 md:py-24">
-        <h2 className="text-center text-3xl font-black text-navy-900 md:text-4xl">
+        <h2 className="text-center text-3xl font-black text-slate-50 md:text-4xl">
           Un parcours simple, transparent et sécurisé
         </h2>
-        <p className="mx-auto mt-3 max-w-2xl text-center text-slate-600">
+        <p className="mx-auto mt-3 max-w-2xl text-center text-slate-400">
           De la création de la commande au reçu final, chaque étape est visible dans votre espace.
         </p>
         <ol className="mt-12 grid gap-5 md:grid-cols-4">
@@ -88,8 +88,8 @@ export default function HomePage() {
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-navy-800 text-sm font-black text-accent-400">
                 {s.n}
               </span>
-              <h3 className="mt-3 text-sm font-bold text-navy-900">{s.t}</h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{s.d}</p>
+              <h3 className="mt-3 text-sm font-bold text-slate-50">{s.t}</h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{s.d}</p>
             </li>
           ))}
         </ol>
@@ -99,13 +99,13 @@ export default function HomePage() {
       <section id="securite" className="bg-navy-950 py-16 text-white md:py-24">
         <div className="mx-auto max-w-6xl px-4">
           <h2 className="text-3xl font-black md:text-4xl">La sécurité n&apos;est pas une option</h2>
-          <p className="mt-3 max-w-2xl text-slate-400">
+          <p className="mt-3 max-w-2xl text-slate-500">
             Une capture d&apos;écran n&apos;est jamais une confirmation de paiement.
             Aucun transfert crypto n&apos;est émis sans validation financière préalable tracée.
           </p>
           <div className="mt-10 grid gap-5 md:grid-cols-2">
             {FEATURES.map((f) => (
-              <div key={f.t} className="rounded-2xl border border-white/10 bg-white/5 p-6">
+              <div key={f.t} className="rounded-2xl border border-white/10 bg-slate-900/5 p-6">
                 <div className="mb-3 h-2 w-10 rounded bg-accent-500" aria-hidden />
                 <h3 className="font-bold text-accent-400">{f.t}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-slate-300">{f.d}</p>
@@ -117,19 +117,19 @@ export default function HomePage() {
 
       {/* Tarifs */}
       <section id="tarifs" className="mx-auto max-w-6xl px-4 py-16 md:py-24">
-        <h2 className="text-center text-3xl font-black text-navy-900 md:text-4xl">Tarification claire</h2>
+        <h2 className="text-center text-3xl font-black text-slate-50 md:text-4xl">Tarification claire</h2>
         <div className="mx-auto mt-10 grid max-w-3xl gap-5 md:grid-cols-2">
           <div className="card p-8">
-            <h3 className="text-lg font-bold text-navy-900">Frais de service</h3>
+            <h3 className="text-lg font-bold text-slate-50">Frais de service</h3>
             <p className="mt-3 text-5xl font-black text-accent-600">1,5<span className="text-2xl">%</span></p>
-            <p className="mt-2 text-sm text-slate-600">
+            <p className="mt-2 text-sm text-slate-400">
               Affichés dans le récapitulatif avant validation — aucun frais caché.
               Plancher de 500 RWF.
             </p>
           </div>
           <div className="card p-8">
-            <h3 className="text-lg font-bold text-navy-900">Ce qui est inclus</h3>
-            <ul className="mt-4 space-y-2 text-sm text-slate-700">
+            <h3 className="text-lg font-bold text-slate-50">Ce qui est inclus</h3>
+            <ul className="mt-4 space-y-2 text-sm text-slate-300">
               <li>✓ Taux de change affiché en temps réel</li>
               <li>✓ Vérification humaine des paiements</li>
               <li>✓ Transfert réseau inclus</li>
@@ -148,8 +148,8 @@ export default function HomePage() {
         </Link>
       </section>
 
-      <footer className="border-t border-slate-200 py-8">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-xs text-slate-500 md:flex-row">
+      <footer className="border-t border-slate-700 py-8">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-xs text-slate-400 md:flex-row">
           <Logo />
           <p>© {new Date().getFullYear()} MG-Exchange — Plateforme de change Crypto &amp; Mobile Money.</p>
           <p>Environnement de démonstration · données fictives marquées DEMO</p>

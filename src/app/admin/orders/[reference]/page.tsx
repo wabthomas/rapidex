@@ -20,6 +20,7 @@ interface Dossier {
   order: {
     reference: string;
     status: string;
+    side: "BUY" | "SELL";
     cryptoAmount: string;
     cryptoReceived: string;
     walletAddress: string;
@@ -31,6 +32,11 @@ interface Dossier {
     createdAt: string;
     receivedAt: string | null;
     completedAt: string | null;
+    payoutMomoNumber: string | null;
+    payoutMomoOperator: string | null;
+    depositTxid: string | null;
+    depositAmount: string | null;
+    rateExpiresAt: string | null;
   };
   crypto: { symbol: string; name: string } | null;
   network: { code: string; name: string; explorerBaseUrl: string; confirmationsRequired: number } | null;
@@ -53,6 +59,17 @@ interface Dossier {
   transfers: { id: string; quantity: string; fromAddress: string; toAddress: string; txid: string; status: string; confirmations: number; requiredConfirmations: number; sentAt: string }[];
   history: { fromStatus: string | null; toStatus: string; actorRole: string; comment: string | null; createdAt: string }[];
   allowedTransitions: { to: string; permission: string | null; requiresComment: boolean; description: string }[];
+  payouts: {
+    id: string;
+    amountFiat: string;
+    currency: string;
+    momoNumber: string;
+    momoOperator: string;
+    momoReference: string;
+    status: string;
+    sentAt: string | null;
+    confirmedAt: string | null;
+  }[];
 }
 
 const DECISIONS = [
@@ -85,12 +102,22 @@ export default function AdminOrderDossierPage() {
   const [transferForm, setTransferForm] = useState({ txid: "", fromAddress: "", toAddress: "", quantity: "" });
   const [trackConf, setTrackConf] = useState("");
 
+  // Crédit Mobile Money (SELL)
+  const [payoutRef, setPayoutRef] = useState("");
+
   const load = useCallback(async () => {
     try {
       const dossier = await apiClient.get<Dossier>(`/api/admin/orders/${reference}`);
       setD(dossier);
-      setAmountReceived(String(dossier.order.totalFiatAmount ?? ""));
-      setVerifiedRef(dossier.submission?.transactionReference ?? "");
+      const sell = dossier.order.side === "SELL";
+      setAmountReceived(
+        String(sell ? dossier.order.cryptoAmount ?? "" : dossier.order.totalFiatAmount ?? ""),
+      );
+      setVerifiedRef(
+        sell
+          ? (dossier.order.depositTxid ?? "")
+          : (dossier.submission?.transactionReference ?? ""),
+      );
       setTransferForm((f) => ({
         ...f,
         toAddress: dossier.order.walletAddress,
@@ -130,9 +157,11 @@ export default function AdminOrderDossierPage() {
   const o = d.order;
   const symbol = d.crypto?.symbol ?? "";
   const transfer = d.transfers[0];
+  const isSell = o.side === "SELL";
+  const payout = d.payouts?.[0] ?? null;
   const isReviewable = o.status === "PAYMENT_UNDER_REVIEW";
   const isSubmitted = o.status === "PAYMENT_SUBMITTED";
-  const declared = Number(o.totalFiatAmount);
+  const declared = Number(isSell ? o.cryptoAmount : o.totalFiatAmount);
   const declaredSum = d.declaredTotal;
 
   return (
@@ -141,16 +170,22 @@ export default function AdminOrderDossierPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Link href="/admin/verification" className="rounded-lg p-2 hover:bg-slate-200" aria-label="Retour">
+          <Link href="/admin/verification" className="rounded-lg p-2 hover:bg-slate-700" aria-label="Retour">
             <ArrowLeft size={18} />
           </Link>
           <div>
             <div className="flex items-center gap-3">
-              <h1 className="font-mono text-xl font-black text-navy-900">{o.reference}</h1>
+              <h1 className="font-mono text-xl font-black text-slate-50">{o.reference}</h1>
               <StatusBadge status={o.status} />
             </div>
-            <p className="text-sm text-slate-500">
-              Créée le {fd(o.createdAt)} · {fmtCryptoLocal(o.cryptoReceived, symbol)}
+            <p className="text-sm text-slate-400">
+              Créée le {fd(o.createdAt)} ·{" "}
+              <span className="mr-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-400">
+                {isSell ? "Vente" : "Achat"}
+              </span>
+              {isSell
+                ? `${o.cryptoAmount} ${symbol} à recevoir`
+                : fmtCryptoLocal(o.cryptoReceived, symbol)}
             </p>
           </div>
         </div>
@@ -161,63 +196,139 @@ export default function AdminOrderDossierPage() {
       <div className="grid gap-5 lg:grid-cols-3">
         {/* ===== Colonne 1 : dossier ===== */}
         <div className="space-y-5 lg:col-span-2">
-          {/* Justificatif original */}
+          {/* SELL : dépôt on-chain attendu */}
+          {isSell && (
+            <section className="card p-5">
+              <h2 className="font-bold text-slate-50">Dépôt crypto attendu (on-chain)</h2>
+              <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <dt className="text-slate-400">Adresse de dépôt plateforme</dt>
+                  <dd className="break-all font-mono text-xs">{o.walletAddress}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-400">Quantité attendue</dt>
+                  <dd className="font-bold">{fmtCryptoLocal(o.cryptoAmount, symbol)}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-400">Réseau</dt>
+                  <dd>{d.network?.name} ({d.network?.code})</dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="text-slate-400">TXID déclaré / vérifié</dt>
+                  <dd className="break-all font-mono text-xs">
+                    {o.depositTxid ? (
+                      <a
+                        href={`https://${d.network?.explorerBaseUrl ?? ""}${o.depositTxid}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1 font-bold text-accent-400 hover:underline"
+                      >
+                        {o.depositTxid} <ExternalLink size={12} />
+                      </a>
+                    ) : (
+                      <span className="text-slate-500">Non renseigné</span>
+                    )}
+                  </dd>
+                </div>
+                {o.depositAmount && (
+                  <div>
+                    <dt className="text-slate-400">Montant reçu (crypto)</dt>
+                    <dd className="font-bold text-emerald-300">{o.depositAmount} {symbol}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt className="text-slate-400">Crédit MoMo dû (net)</dt>
+                  <dd className="font-bold text-emerald-300">{ff(o.totalFiatAmount, o.fiatCurrency)}</dd>
+                </div>
+              </dl>
+              <p className="mt-3 rounded-xl bg-slate-800/60 p-3 text-xs text-slate-400">
+                Contrôlez le TXID sur l&apos;explorateur {d.network?.code} : montant ≥ {o.cryptoAmount}{" "}
+                {symbol}, destination = adresse de dépôt, réseau correct.
+              </p>
+            </section>
+          )}
+
+          {/* ACHAT : justificatif original */}
+          {!isSell && (
           <section className="card p-5">
-            <h2 className="font-bold text-navy-900">Justificatif de paiement (original)</h2>
+            <h2 className="font-bold text-slate-50">Justificatif de paiement (original)</h2>
             {d.proofUrl ? (
               <div className="mt-3">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={d.proofUrl}
                   alt="Capture du justificatif de paiement"
-                  className="max-h-[480px] w-full rounded-xl border border-slate-200 bg-slate-50 object-contain"
+                  className="max-h-[480px] w-full rounded-xl border border-slate-700 bg-slate-800/60 object-contain"
                 />
-                <p className="mt-2 break-all font-mono text-[10px] text-slate-400">
+                <p className="mt-2 break-all font-mono text-[10px] text-slate-500">
                   SHA-256 : {d.proofs[0]?.sha256}
                 </p>
               </div>
             ) : (
-              <p className="mt-3 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">
+              <p className="mt-3 rounded-xl bg-slate-800/60 p-4 text-sm text-slate-400">
                 Aucun justificatif déposé pour le moment.
               </p>
             )}
           </section>
+          )}
 
           {/* Déclaré vs attendu */}
           <section className="card p-5">
-            <h2 className="font-bold text-navy-900">Comparaison des montants</h2>
+            <h2 className="font-bold text-slate-50">
+              {isSell ? "Dépôt reçu (contrôle blockchain)" : "Comparaison des montants"}
+            </h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-3">
-              <div className="rounded-xl border border-slate-200 p-4 text-center">
-                <p className="text-xs uppercase tracking-wide text-slate-500">Attendu</p>
-                <p className="mt-1 text-lg font-black text-navy-900">{ff(o.totalFiatAmount, o.fiatCurrency)}</p>
-              </div>
-              <div className="rounded-xl border border-orange-200 bg-orange-50 p-4 text-center">
-                <p className="text-xs uppercase tracking-wide text-orange-700">Déclaré client</p>
-                <p className="mt-1 text-lg font-black text-orange-800">
-                  {ff(declaredSum, o.fiatCurrency)}
+              <div className="rounded-xl border border-slate-700 p-4 text-center">
+                <p className="text-xs uppercase tracking-wide text-slate-400">
+                  {isSell ? "Attendu (crypto)" : "Attendu"}
                 </p>
-                {d.submission && (
-                  <p className="mt-1 text-[11px] text-orange-700">
-                    {d.submission.senderNumber} · réf. {d.submission.transactionReference}
+                <p className="mt-1 text-lg font-black text-slate-50">
+                  {isSell ? fmtCryptoLocal(o.cryptoAmount, symbol) : ff(o.totalFiatAmount, o.fiatCurrency)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-orange-500/30 bg-orange-500/15 p-4 text-center">
+                <p className="text-xs uppercase tracking-wide text-orange-300">
+                  {isSell ? "Reçu on-chain" : "Déclaré client"}
+                </p>
+                <p className="mt-1 text-lg font-black text-orange-300">
+                  {isSell
+                    ? o.depositAmount
+                      ? `${o.depositAmount} ${symbol}`
+                      : "—"
+                    : ff(declaredSum, o.fiatCurrency)}
+                </p>
+                {isSell ? (
+                  <p className="mt-1 text-[11px] text-orange-300">
+                    {o.depositTxid ? "TXID renseigné" : "en attente de TXID"}
                   </p>
+                ) : (
+                  d.submission && (
+                    <p className="mt-1 text-[11px] text-orange-300">
+                      {d.submission.senderNumber} · réf. {d.submission.transactionReference}
+                    </p>
+                  )
                 )}
               </div>
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-center">
-                <p className="text-xs uppercase tracking-wide text-emerald-700">Reçu (à confirmer)</p>
-                <p className="mt-1 text-lg font-black text-emerald-800">
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/15 p-4 text-center">
+                <p className="text-xs uppercase tracking-wide text-emerald-300">
+                  {isSell ? "Crédit dû (net)" : "Reçu (à confirmer)"}
+                </p>
+                <p className="mt-1 text-lg font-black text-emerald-300">
                   {ff(o.totalFiatAmount, o.fiatCurrency)}
                 </p>
-                <p className="mt-1 text-[11px] text-emerald-700">vérifié sur le compte MoMo</p>
+                <p className="mt-1 text-[11px] text-emerald-300">
+                  {isSell ? "versé au MoMo du client" : "vérifié sur le compte MoMo"}
+                </p>
               </div>
             </div>
             {d.submission && (
               <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
-                <div><dt className="text-slate-500">Numéro expéditeur</dt><dd className="font-mono font-bold">{d.submission.senderNumber}</dd></div>
-                <div><dt className="text-slate-500">Titulaire</dt><dd>{d.submission.senderName ?? "—"}</dd></div>
-                <div><dt className="text-slate-500">Référence déclarée</dt><dd className="font-mono font-bold">{d.submission.transactionReference}</dd></div>
-                <div><dt className="text-slate-500">Heure du paiement</dt><dd>{fd(d.submission.paidAt)}</dd></div>
-                <div><dt className="text-slate-500">Soumis le</dt><dd>{fd(d.submission.submittedAt)}</dd></div>
-                <div><dt className="text-slate-500">Statut soumission</dt><dd>{d.submission.status}</dd></div>
+                <div><dt className="text-slate-400">Numéro expéditeur</dt><dd className="font-mono font-bold">{d.submission.senderNumber}</dd></div>
+                <div><dt className="text-slate-400">Titulaire</dt><dd>{d.submission.senderName ?? "—"}</dd></div>
+                <div><dt className="text-slate-400">Référence déclarée</dt><dd className="font-mono font-bold">{d.submission.transactionReference}</dd></div>
+                <div><dt className="text-slate-400">Heure du paiement</dt><dd>{fd(d.submission.paidAt)}</dd></div>
+                <div><dt className="text-slate-400">Soumis le</dt><dd>{fd(d.submission.submittedAt)}</dd></div>
+                <div><dt className="text-slate-400">Statut soumission</dt><dd>{d.submission.status}</dd></div>
               </dl>
             )}
           </section>
@@ -225,22 +336,22 @@ export default function AdminOrderDossierPage() {
           {/* Informations financières vérifiées */}
           {(isReviewable || o.status === "PAYMENT_RECEIVED" || o.status === "REJECTED") && (
             <section className="card p-5">
-              <h2 className="font-bold text-navy-900">Vérifications enregistrées</h2>
+              <h2 className="font-bold text-slate-50">Vérifications enregistrées</h2>
               {d.verifications.length === 0 ? (
-                <p className="mt-2 text-sm text-slate-500">Aucune vérification pour l&apos;instant.</p>
+                <p className="mt-2 text-sm text-slate-400">Aucune vérification pour l&apos;instant.</p>
               ) : (
                 <ul className="mt-3 space-y-3">
                   {d.verifications.map((v) => (
-                    <li key={v.id} className="rounded-xl border border-slate-100 p-3">
+                    <li key={v.id} className="rounded-xl border border-slate-800 p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className={`text-xs font-bold uppercase ${v.decision === "CONFIRMED" ? "text-emerald-600" : v.decision === "INFO_REQUESTED" ? "text-orange-600" : "text-red-600"}`}>
                           {v.level} · {v.decision}
                         </span>
-                        <span className="text-xs text-slate-400">{fd(v.createdAt)}</span>
+                        <span className="text-xs text-slate-500">{fd(v.createdAt)}</span>
                       </div>
-                      <p className="mt-1 text-sm text-slate-700">{v.justification}</p>
+                      <p className="mt-1 text-sm text-slate-300">{v.justification}</p>
                       {v.amountReceived && (
-                        <p className="mt-1 text-xs font-semibold text-emerald-700">
+                        <p className="mt-1 text-xs font-semibold text-emerald-300">
                           Reçu : {ff(v.amountReceived, o.fiatCurrency)}
                           {v.verifiedReference ? ` · réf. ${v.verifiedReference}` : ""}
                         </p>
@@ -254,16 +365,16 @@ export default function AdminOrderDossierPage() {
 
           {/* Historique */}
           <section className="card p-5">
-            <h2 className="font-bold text-navy-900">Historique des statuts</h2>
-            <ol className="mt-3 space-y-3 border-l-2 border-slate-100 pl-4">
+            <h2 className="font-bold text-slate-50">Historique des statuts</h2>
+            <ol className="mt-3 space-y-3 border-l-2 border-slate-800 pl-4">
               {d.history.map((h, i) => (
                 <li key={i} className="relative">
                   <span className="absolute -left-[23px] top-1.5 h-2.5 w-2.5 rounded-full bg-accent-500" />
-                  <p className="text-sm font-semibold text-navy-900">
+                  <p className="text-sm font-semibold text-slate-50">
                     {h.fromStatus ?? "INIT"} → {h.toStatus}
                   </p>
-                  <p className="text-xs text-slate-500">{fd(h.createdAt)} · {h.actorRole}</p>
-                  {h.comment && <p className="mt-0.5 text-xs italic text-slate-600">« {h.comment} »</p>}
+                  <p className="text-xs text-slate-400">{fd(h.createdAt)} · {h.actorRole}</p>
+                  {h.comment && <p className="mt-0.5 text-xs italic text-slate-400">« {h.comment} »</p>}
                 </li>
               ))}
             </ol>
@@ -274,34 +385,43 @@ export default function AdminOrderDossierPage() {
         <div className="space-y-5">
           {/* Infos commande */}
           <section className="card p-5 text-sm">
-            <h2 className="font-bold text-navy-900">Commande</h2>
+            <h2 className="font-bold text-slate-50">Commande</h2>
             <dl className="mt-3 space-y-2">
-              <div className="flex justify-between gap-2"><dt className="text-slate-500">Client</dt><dd className="truncate font-medium">{d.user?.full_name ?? d.user?.email}</dd></div>
-              <div className="flex justify-between gap-2"><dt className="text-slate-500">Email</dt><dd className="truncate text-xs">{d.user?.email}</dd></div>
-              <div className="flex justify-between gap-2"><dt className="text-slate-500">KYC</dt><dd className={`font-semibold ${d.user?.kyc_status === "APPROVED" ? "text-emerald-600" : "text-slate-600"}`}>{d.user?.kyc_status}</dd></div>
-              <div className="flex justify-between gap-2"><dt className="text-slate-500">Montant</dt><dd className="font-bold">{fmtCryptoLocal(o.cryptoAmount, symbol)}</dd></div>
-              <div className="flex justify-between gap-2"><dt className="text-slate-500">Total dû</dt><dd className="font-black text-accent-600">{ff(o.totalFiatAmount, o.fiatCurrency)}</dd></div>
-              <div className="flex justify-between gap-2"><dt className="text-slate-500">Taux</dt><dd>{Number(o.rate).toLocaleString("fr-FR")}</dd></div>
-              <div className="flex justify-between gap-2"><dt className="text-slate-500">Frais</dt><dd>{ff(o.feeAmount, o.fiatCurrency)}</dd></div>
-              <div className="flex justify-between gap-2"><dt className="text-slate-500">Réseau</dt><dd>{d.network?.name} ({d.network?.code})</dd></div>
+              <div className="flex justify-between gap-2"><dt className="text-slate-400">Client</dt><dd className="truncate font-medium">{d.user?.full_name ?? d.user?.email}</dd></div>
+              <div className="flex justify-between gap-2"><dt className="text-slate-400">Email</dt><dd className="truncate text-xs">{d.user?.email}</dd></div>
+              <div className="flex justify-between gap-2"><dt className="text-slate-400">KYC</dt><dd className={`font-semibold ${d.user?.kyc_status === "APPROVED" ? "text-emerald-600" : "text-slate-400"}`}>{d.user?.kyc_status}</dd></div>
+              <div className="flex justify-between gap-2"><dt className="text-slate-400">Montant</dt><dd className="font-bold">{fmtCryptoLocal(o.cryptoAmount, symbol)}</dd></div>
               <div className="flex justify-between gap-2">
-                <dt className="shrink-0 text-slate-500">Adresse</dt>
+                <dt className="text-slate-400">{isSell ? "Crédit net dû" : "Total dû"}</dt>
+                <dd className="font-black text-accent-600">{ff(o.totalFiatAmount, o.fiatCurrency)}</dd>
+              </div>
+              {isSell && o.payoutMomoNumber && (
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-400">Crédit vers</dt>
+                  <dd className="font-mono text-xs font-bold">{o.payoutMomoOperator} · {o.payoutMomoNumber}</dd>
+                </div>
+              )}
+              <div className="flex justify-between gap-2"><dt className="text-slate-400">Taux</dt><dd>{Number(o.rate).toLocaleString("fr-FR")}</dd></div>
+              <div className="flex justify-between gap-2"><dt className="text-slate-400">Frais</dt><dd>{ff(o.feeAmount, o.fiatCurrency)}</dd></div>
+              <div className="flex justify-between gap-2"><dt className="text-slate-400">Réseau</dt><dd>{d.network?.name} ({d.network?.code})</dd></div>
+              <div className="flex justify-between gap-2">
+                <dt className="shrink-0 text-slate-400">{isSell ? "Adresse dépôt" : "Adresse"}</dt>
                 <dd className="flex items-center gap-1">
                   <span className="max-w-[140px] truncate font-mono text-[11px]">{o.walletAddress}</span>
-                  <button onClick={() => navigator.clipboard.writeText(o.walletAddress)} className="text-slate-400 hover:text-accent-600" aria-label="Copier">
+                  <button onClick={() => navigator.clipboard.writeText(o.walletAddress)} className="text-slate-500 hover:text-accent-600" aria-label="Copier">
                     <Copy size={12} />
                   </button>
                 </dd>
               </div>
-              <div className="flex justify-between gap-2"><dt className="text-slate-500">Échéance</dt><dd>{fd(o.paymentDeadline)}</dd></div>
+              <div className="flex justify-between gap-2"><dt className="text-slate-400">Échéance</dt><dd>{fd(o.paymentDeadline)}</dd></div>
             </dl>
           </section>
 
           {/* --- Action : ouvrir la vérification --- */}
           {isSubmitted && (
             <section className="card border-t-4 border-t-accent-500 p-5">
-              <h2 className="font-bold text-navy-900">Dossier reçu</h2>
-              <p className="mt-1 text-sm text-slate-600">
+              <h2 className="font-bold text-slate-50">Dossier reçu</h2>
+              <p className="mt-1 text-sm text-slate-400">
                 Ouvrez le dossier pour enregistrer les vérifications documentaire puis financière.
               </p>
               <button
@@ -323,16 +443,16 @@ export default function AdminOrderDossierPage() {
           {/* --- Décisions de vérification --- */}
           {(isReviewable || (isSubmitted && false)) && (
             <section className="card border-t-4 border-t-cyan-500 p-5">
-              <h2 className="font-bold text-navy-900">Décision de vérification</h2>
+              <h2 className="font-bold text-slate-50">Décision de vérification</h2>
 
               <div className="mt-3">
                 <label className="label">Action</label>
                 <div className="grid grid-cols-2 gap-2">
                   {[
-                    { id: "confirm", label: "Confirmer", icon: CheckCircle2, cls: "border-emerald-300 bg-emerald-50 text-emerald-800" },
-                    { id: "reject", label: "Rejeter", icon: XCircle, cls: "border-red-300 bg-red-50 text-red-800" },
-                    { id: "request_info", label: "Complément", icon: MessageSquareWarning, cls: "border-orange-300 bg-orange-50 text-orange-800" },
-                    { id: "flag_anomaly", label: "Anomalie", icon: Flag, cls: "border-rose-300 bg-rose-50 text-rose-800" },
+                    { id: "confirm", label: "Confirmer", icon: CheckCircle2, cls: "border-emerald-300 bg-emerald-500/15 text-emerald-300" },
+                    { id: "reject", label: "Rejeter", icon: XCircle, cls: "border-red-300 bg-red-500/15 text-red-300" },
+                    { id: "request_info", label: "Complément", icon: MessageSquareWarning, cls: "border-orange-300 bg-orange-500/15 text-orange-300" },
+                    { id: "flag_anomaly", label: "Anomalie", icon: Flag, cls: "border-rose-300 bg-rose-500/15 text-rose-300" },
                   ].map((a) => (
                     <button
                       key={a.id}
@@ -347,7 +467,7 @@ export default function AdminOrderDossierPage() {
                         setLevel(a.id === "confirm" ? "FINANCIAL" : "DOCUMENTARY");
                       }}
                       className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs font-bold ${
-                        action === a.id ? a.cls : "border-slate-200 bg-white text-slate-500"
+                        action === a.id ? a.cls : "border-slate-700 bg-slate-900 text-slate-400"
                       }`}
                     >
                       <a.icon size={14} /> {a.label}
@@ -377,7 +497,11 @@ export default function AdminOrderDossierPage() {
               {action === "confirm" && (
                 <div className="mt-3 space-y-3">
                   <div>
-                    <label className="label">Montant réellement reçu ({o.fiatCurrency}) *</label>
+                    <label className="label">
+                      {isSell
+                        ? `Quantité reçue sur-chain (${symbol}) *`
+                        : `Montant réellement reçu (${o.fiatCurrency}) *`}
+                    </label>
                     <input
                       className="input"
                       inputMode="decimal"
@@ -385,19 +509,31 @@ export default function AdminOrderDossierPage() {
                       onChange={(e) => setAmountReceived(e.target.value.replace(/[^\d.]/g, ""))}
                     />
                     {Number(amountReceived) < declared && (
-                      <p className="mt-1 text-xs text-red-600">
+                      <p className="mt-1 text-xs text-red-400">
                         Inférieur au montant attendu — utilisez « Montant incorrect ».
                       </p>
                     )}
                   </div>
-                  <div>
-                    <label className="label">Référence Mobile Money vérifiée *</label>
-                    <input
-                      className="input font-mono"
-                      value={verifiedRef}
-                      onChange={(e) => setVerifiedRef(e.target.value)}
-                    />
-                  </div>
+                  {isSell ? (
+                    <div>
+                      <label className="label">TXID du dépôt vérifié *</label>
+                      <input
+                        className="input font-mono text-xs"
+                        placeholder="Hash de la transaction de dépôt"
+                        value={verifiedRef}
+                        onChange={(e) => setVerifiedRef(e.target.value)}
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="label">Référence Mobile Money vérifiée *</label>
+                      <input
+                        className="input font-mono"
+                        value={verifiedRef}
+                        onChange={(e) => setVerifiedRef(e.target.value)}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -425,6 +561,10 @@ export default function AdminOrderDossierPage() {
                         justification: justification.trim(),
                         amountReceived: action === "confirm" ? String(amountReceived).replace(",", ".").trim() : undefined,
                         verifiedReference: action === "confirm" && verifiedRef.trim() ? verifiedRef.trim() : undefined,
+                        depositTxid:
+                          isSell && action === "confirm" && verifiedRef.trim()
+                            ? verifiedRef.trim()
+                            : undefined,
                       }),
                     "Décision enregistrée",
                   )
@@ -434,39 +574,144 @@ export default function AdminOrderDossierPage() {
                 {busy && <Spinner className="h-4 w-4 text-white" />}
                 Enregistrer la décision
               </button>
-              <p className="mt-2 text-[11px] text-slate-400">
+              <p className="mt-2 text-[11px] text-slate-500">
                 Code 2FA requis (en-tête automatique). Toute décision est historisée et auditable.
               </p>
             </section>
           )}
 
-          {/* --- Exécution crypto --- */}
+          {/* --- Exécution / crédit --- */}
           {o.status === "PAYMENT_RECEIVED" && (
             <section className="card border-t-4 border-t-emerald-500 p-5">
-              <h2 className="font-bold text-navy-900">Paiement confirmé ✓</h2>
-              <p className="mt-1 text-sm text-slate-600">
-                Fonds reçus. Autorisez l&apos;exécution du transfert.
+              <h2 className="font-bold text-slate-50">
+                {isSell ? "Dépôt confirmé ✓" : "Paiement confirmé ✓"}
+              </h2>
+              <p className="mt-1 text-sm text-slate-400">
+                {isSell
+                  ? "Dépôt vérifié sur la blockchain. Autorisez l'ouverture du crédit Mobile Money."
+                  : "Fonds reçus. Autorisez l'exécution du transfert."}
               </p>
               <button
                 disabled={busy}
                 onClick={() =>
                   act(
-                    () => apiClient.post(`/api/admin/orders/${o.reference}/processing`),
-                    "Exécution démarrée",
+                    () =>
+                      isSell
+                        ? apiClient.post(`/api/admin/orders/${o.reference}/payout`, {
+                            action: "start",
+                          })
+                        : apiClient.post(`/api/admin/orders/${o.reference}/processing`),
+                    isSell ? "Préparation du crédit ouverte" : "Exécution démarrée",
                   )
                 }
                 className="btn-accent mt-4 w-full"
               >
                 {busy && <Spinner className="h-4 w-4 text-white" />}
-                <Send size={15} /> Démarrer l&apos;exécution
+                <Send size={15} />{" "}
+                {isSell ? "Préparer le crédit Mobile Money" : "Démarrer l'exécution"}
               </button>
             </section>
           )}
 
-          {o.status === "CRYPTO_PROCESSING" && (
+          {/* --- SELL : enregistrer l'envoi Mobile Money --- */}
+          {isSell && o.status === "CRYPTO_PROCESSING" && (
             <section className="card border-t-4 border-t-indigo-500 p-5">
-              <h2 className="font-bold text-navy-900">Enregistrer le transfert</h2>
-              <p className="mt-1 text-xs text-slate-500">
+              <h2 className="font-bold text-slate-50">Enregistrer le crédit Mobile Money</h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Effectuez le transfert MoMo vers {o.payoutMomoOperator}{" "}
+                <span className="font-mono">{o.payoutMomoNumber}</span> (
+                {ff(o.totalFiatAmount, o.fiatCurrency)}), puis renseignez la référence opérateur.
+              </p>
+              <div className="mt-3">
+                <label className="label">Référence opérateur *</label>
+                <input
+                  className="input font-mono text-xs"
+                  placeholder="Ex. MP241215.1432.A12345"
+                  value={payoutRef}
+                  onChange={(e) => setPayoutRef(e.target.value)}
+                />
+              </div>
+              <button
+                disabled={busy || payoutRef.trim().length < 3}
+                onClick={() =>
+                  act(
+                    () =>
+                      apiClient.post(`/api/admin/orders/${o.reference}/payout`, {
+                        action: "record",
+                        momoReference: payoutRef.trim(),
+                      }),
+                    "Crédit enregistré — Mobile Money envoyé",
+                  )
+                }
+                className="btn-primary mt-4 w-full"
+              >
+                {busy && <Spinner className="h-4 w-4 text-white" />}
+                Marquer le crédit comme envoyé
+              </button>
+              <p className="mt-2 text-[11px] text-slate-500">
+                Aucun crédit simulé : seule une référence d&apos;envoi réel est acceptée.
+              </p>
+            </section>
+          )}
+
+          {/* --- SELL : confirmer la réception du crédit --- */}
+          {isSell &&
+            (o.status === "CRYPTO_BROADCAST" || o.status === "BLOCKCHAIN_CONFIRMING") && (
+              <section className="card border-t-4 border-t-violet-500 p-5">
+                <h2 className="font-bold text-slate-50">Confirmer le crédit reçu</h2>
+                {payout ? (
+                  <dl className="mt-3 space-y-2 text-sm">
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-slate-400">Montant</dt>
+                      <dd className="font-bold text-emerald-300">
+                        {ff(payout.amountFiat, payout.currency)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-slate-400">Destination</dt>
+                      <dd className="font-mono text-xs font-bold">
+                        {payout.momoOperator} · {payout.momoNumber}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-slate-400">Référence</dt>
+                      <dd className="font-mono text-xs font-bold">{payout.momoReference}</dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-slate-400">Statut</dt>
+                      <dd className="font-semibold">{payout.status}</dd>
+                    </div>
+                  </dl>
+                ) : (
+                  <p className="mt-2 text-sm text-slate-400">Aucun crédit enregistré.</p>
+                )}
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    act(
+                      () =>
+                        apiClient.post(`/api/admin/orders/${o.reference}/payout`, {
+                          action: "confirm",
+                        }),
+                      "Crédit confirmé — commande terminée",
+                    )
+                  }
+                  className="btn-primary mt-4 w-full"
+                >
+                  {busy && <Spinner className="h-4 w-4 text-white" />}
+                  Confirmer la réception par le client
+                </button>
+                <p className="mt-2 text-[11px] text-slate-500">
+                  Transition vers BLOCKCHAIN_CONFIRMING puis COMPLETED, historisée.
+                </p>
+              </section>
+            )}
+
+          {/* --- ACHAT : exécution crypto --- */}
+          {!isSell && o.status === "CRYPTO_PROCESSING" && (
+            <section className="card border-t-4 border-t-indigo-500 p-5">
+              <h2 className="font-bold text-slate-50">Enregistrer le transfert</h2>
+              <p className="mt-1 text-xs text-slate-400">
                 Effectuez le transfert depuis votre wallet opérateur, puis renseignez le TXID.
               </p>
               <div className="mt-3 space-y-3">
@@ -526,18 +771,18 @@ export default function AdminOrderDossierPage() {
 
           {(o.status === "CRYPTO_BROADCAST" || o.status === "BLOCKCHAIN_CONFIRMING") && transfer && (
             <section className="card border-t-4 border-t-violet-500 p-5">
-              <h2 className="font-bold text-navy-900">Suivi blockchain</h2>
+              <h2 className="font-bold text-slate-50">Suivi blockchain</h2>
               <dl className="mt-3 space-y-2 text-sm">
                 <div className="flex justify-between gap-2">
-                  <dt className="text-slate-500">TXID</dt>
+                  <dt className="text-slate-400">TXID</dt>
                   <dd className="flex items-center gap-1">
                     <a href={`${d.network?.explorerBaseUrl}${transfer.txid}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 font-mono text-xs font-bold text-accent-600 hover:underline">
                       {transfer.txid.slice(0, 12)}… <ExternalLink size={11} />
                     </a>
                   </dd>
                 </div>
-                <div className="flex justify-between gap-2"><dt className="text-slate-500">Confirmations</dt><dd className="font-bold">{transfer.confirmations} / {transfer.requiredConfirmations}</dd></div>
-                <div className="flex justify-between gap-2"><dt className="text-slate-500">Envoyée le</dt><dd>{fd(transfer.sentAt)}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-slate-400">Confirmations</dt><dd className="font-bold">{transfer.confirmations} / {transfer.requiredConfirmations}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-slate-400">Envoyée le</dt><dd>{fd(transfer.sentAt)}</dd></div>
               </dl>
               <div className="mt-3 flex gap-2">
                 <input
@@ -565,7 +810,7 @@ export default function AdminOrderDossierPage() {
                   {busy ? <Spinner className="h-4 w-4 text-white" /> : "Mettre à jour"}
                 </button>
               </div>
-              <p className="mt-2 text-[11px] text-slate-400">
+              <p className="mt-2 text-[11px] text-slate-500">
                 Saisissez le nombre de confirmations observé sur l&apos;explorateur.
               </p>
             </section>
@@ -573,25 +818,52 @@ export default function AdminOrderDossierPage() {
 
           {transfer && (o.status === "COMPLETED" || o.status === "BLOCKCHAIN_CONFIRMING") && (
             <section className="card border-t-4 border-t-green-500 p-5 text-sm">
-              <h2 className="font-bold text-navy-900">Transfert</h2>
+              <h2 className="font-bold text-slate-50">Transfert</h2>
               <dl className="mt-3 space-y-1.5">
-                <div className="flex justify-between gap-2"><dt className="text-slate-500">Quantité</dt><dd className="font-bold">{fmtCryptoLocal(transfer.quantity, symbol)}</dd></div>
-                <div className="flex justify-between gap-2"><dt className="text-slate-500">Statut</dt><dd className="font-semibold">{transfer.status}</dd></div>
-                <div className="flex justify-between gap-2"><dt className="text-slate-500">Confirmations</dt><dd>{transfer.confirmations} / {transfer.requiredConfirmations}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-slate-400">Quantité</dt><dd className="font-bold">{fmtCryptoLocal(transfer.quantity, symbol)}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-slate-400">Statut</dt><dd className="font-semibold">{transfer.status}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-slate-400">Confirmations</dt><dd>{transfer.confirmations} / {transfer.requiredConfirmations}</dd></div>
+              </dl>
+            </section>
+          )}
+
+          {/* --- SELL : récapitulatif du crédit (terminé) --- */}
+          {isSell && o.status === "COMPLETED" && payout && (
+            <section className="card border-t-4 border-t-green-500 p-5 text-sm">
+              <h2 className="font-bold text-slate-50">Crédit Mobile Money</h2>
+              <dl className="mt-3 space-y-1.5">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-400">Montant</dt>
+                  <dd className="font-bold">{ff(payout.amountFiat, payout.currency)}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-400">Destination</dt>
+                  <dd className="font-mono text-xs font-bold">
+                    {payout.momoOperator} · {payout.momoNumber}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-400">Référence</dt>
+                  <dd className="font-mono text-xs font-bold">{payout.momoReference}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-400">Confirmé le</dt>
+                  <dd>{payout.confirmedAt ? fd(payout.confirmedAt) : "—"}</dd>
+                </div>
               </dl>
             </section>
           )}
 
           {/* Transitions possibles (info) */}
           <section className="card p-5">
-            <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+            <h2 className="text-xs font-bold uppercase tracking-wide text-slate-400">
               Transitions autorisées depuis {o.status}
             </h2>
             <ul className="mt-2 space-y-1.5">
               {d.allowedTransitions.map((t) => (
-                <li key={t.to} className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                  <span className="font-bold text-navy-800">→ {t.to}</span>
-                  {t.permission && <span className="text-slate-400"> · {t.permission}</span>}
+                <li key={t.to} className="rounded-lg bg-slate-800/60 px-3 py-2 text-xs text-slate-400">
+                  <span className="font-bold text-slate-100">→ {t.to}</span>
+                  {t.permission && <span className="text-slate-500"> · {t.permission}</span>}
                   {t.requiresComment && <span className="text-orange-600"> · commentaire requis</span>}
                 </li>
               ))}

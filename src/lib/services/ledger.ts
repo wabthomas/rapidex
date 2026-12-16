@@ -141,6 +141,75 @@ export async function recordCryptoSent(
   });
 }
 
+/**
+ * Écriture SELL 1 — réception du dépôt crypto (validation financière VENTE) :
+ *   Dr 1100 Stock cryptomonnaies     brut (= total + frais)
+ *   Cr 4010 Revenus frais             frais
+ *   Cr 2010 Dettes clients            total (dette fiat envers le client)
+ */
+export async function recordCryptoReceivedSell(
+  order: ExchangeOrderRow,
+  actor: Actor | null,
+): Promise<string> {
+  const supabase = createAdminClient();
+  const [inventory, fees, payable] = await Promise.all([
+    getAccount(supabase, "1100_CRYPTO_INVENTORY"),
+    getAccount(supabase, "4010_EXCHANGE_FEES"),
+    getAccount(supabase, "2010_CUSTOMER_PAYABLE"),
+  ]);
+
+  const payout = Number(order.total_fiat_amount); // brut − frais (dû au client)
+  const fee = Number(order.fee_amount);
+  if (!Number.isFinite(payout) || payout <= 0) throw badRequest("Montant de vente invalide");
+  const gross = payout + fee;
+
+  const entries: Entry[] = [
+    { accountId: inventory, direction: "DEBIT", amount: fmt(gross), currency: order.fiat_currency, memo: "Réception du dépôt crypto client" },
+  ];
+  if (fee > 0) entries.push({ accountId: fees, direction: "CREDIT", amount: fmt(fee), currency: order.fiat_currency, memo: "Frais de service (vente)" });
+  entries.push({ accountId: payable, direction: "CREDIT", amount: fmt(payout), currency: order.fiat_currency, memo: "Fiats dus au client (vente)" });
+
+  return postTransaction({
+    type: "CRYPTO_RECEIVED_SELL",
+    description: `Réception dépôt crypto — commande ${order.reference}`,
+    orderId: order.id,
+    reference: order.reference,
+    entries,
+    actor,
+  });
+}
+
+/**
+ * Écriture SELL 2 — crédit Mobile Money effectué :
+ *   Dr 2010 Dettes clients            total
+ *   Cr 1010 Cash Mobile Money         total
+ */
+export async function recordMoMoPayout(
+  order: ExchangeOrderRow,
+  actor: Actor | null,
+): Promise<string> {
+  const supabase = createAdminClient();
+  const [payable, cash] = await Promise.all([
+    getAccount(supabase, "2010_CUSTOMER_PAYABLE"),
+    getAccount(supabase, "1010_MOMO_CASH"),
+  ]);
+
+  const payout = Number(order.total_fiat_amount);
+  if (!Number.isFinite(payout) || payout <= 0) throw badRequest("Montant de crédit invalide");
+
+  return postTransaction({
+    type: "MOMO_PAYOUT_SELL",
+    description: `Crédit Mobile Money — commande ${order.reference}`,
+    orderId: order.id,
+    reference: order.reference,
+    entries: [
+      { accountId: payable, direction: "DEBIT", amount: fmt(payout), currency: order.fiat_currency, memo: "Règlement de la dette client" },
+      { accountId: cash, direction: "CREDIT", amount: fmt(payout), currency: order.fiat_currency, memo: "Sortie de cash Mobile Money" },
+    ],
+    actor,
+  });
+}
+
 function fmt(n: number): string {
   return n.toFixed(2);
 }

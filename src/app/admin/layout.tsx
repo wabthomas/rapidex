@@ -95,7 +95,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   if (loadError) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+      <div className="flex min-h-screen items-center justify-center bg-slate-800/60 p-6">
         <div className="card max-w-md p-6 text-center">
           <Alert kind="error">{loadError}</Alert>
           <Link href="/dashboard" className="btn-secondary mt-4">Retour à l&apos;espace client</Link>
@@ -115,7 +115,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const perms = new Set(me.permissions);
 
   return (
-    <div className="min-h-screen bg-slate-100">
+    <div className="min-h-screen bg-slate-800">
       {/* Sidebar admin */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col bg-navy-950 text-white lg:flex">
         <div className="flex h-16 items-center justify-between px-5">
@@ -135,7 +135,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 href={href}
                 className={cn(
                   "flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium transition",
-                  active ? "bg-accent-500 text-navy-950" : "text-slate-400 hover:bg-white/5 hover:text-white",
+                  active ? "bg-accent-500 text-slate-50" : "text-slate-500 hover:bg-slate-900/5 hover:text-white",
                 )}
               >
                 <Icon size={16} aria-hidden />
@@ -146,7 +146,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </nav>
         <div className="border-t border-white/10 p-4">
           <p className="truncate text-xs font-semibold text-white">{me.fullName}</p>
-          <p className="text-[11px] text-slate-400">{me.roleName}</p>
+          <p className="text-[11px] text-slate-500">{me.roleName}</p>
           <div className="mt-2 flex items-center justify-between gap-2">
             <Link href="/dashboard" className="text-[11px] text-accent-400 hover:underline">
               Vue client
@@ -164,7 +164,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 <KeyRound size={12} /> Code 2FA
               </button>
             )}
-            <button onClick={logout} className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-white">
+            <button onClick={logout} className="flex items-center gap-1 text-[11px] text-slate-500 hover:text-white">
               <LogOut size={12} /> Quitter
             </button>
           </div>
@@ -178,10 +178,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <div className="flex gap-3 text-xs">
             <Link href="/admin/orders" className="text-accent-400">Commandes</Link>
             <Link href="/admin/verification" className="text-accent-400">Vérif.</Link>
-            <button onClick={logout} className="text-slate-400"><LogOut size={16} /></button>
+            <button onClick={logout} className="text-slate-500"><LogOut size={16} /></button>
           </div>
         </header>
-        <nav className="flex gap-1 overflow-x-auto border-b border-slate-200 bg-white px-2 py-1.5">
+        <nav className="flex gap-1 overflow-x-auto border-b border-slate-700 bg-slate-900 px-2 py-1.5">
           {NAV.filter((n) => !n.perm || perms.has(n.perm)).map(({ href, label }) => (
             <Link
               key={href}
@@ -190,7 +190,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 "whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] font-semibold",
                 pathname === href || pathname.startsWith(href + "/")
                   ? "bg-navy-800 text-white"
-                  : "text-slate-600",
+                  : "text-slate-400",
               )}
             >
               {label}
@@ -202,7 +202,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       <div className="lg:pl-64">
         <main className="mx-auto max-w-7xl px-4 py-6">
           {!me.totpEnabled && pathname !== "/admin/settings" && (
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-500/15 px-4 py-3 text-sm text-amber-950">
               <div className="flex items-center gap-2.5">
                 <KeyRound size={18} className="shrink-0 text-amber-600" />
                 <span>
@@ -223,8 +223,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/70 p-4">
           <form onSubmit={saveTotp} className="card w-full max-w-sm p-6">
             <KeyRound size={28} className="text-accent-600" />
-            <h2 className="mt-3 text-lg font-black text-navy-900">Code de vérification</h2>
-            <p className="mt-1 text-sm text-slate-600">
+            <h2 className="mt-3 text-lg font-black text-slate-50">Code de vérification</h2>
+            <p className="mt-1 text-sm text-slate-400">
               Saisissez le code à 6 chiffres de votre application d&apos;authentification pour les actions sensibles.
             </p>
             {totpError && (

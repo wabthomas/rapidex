@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { badRequest, conflict, forbidden, fromPostgresError } from "@/lib/services/errors";
 import { getOrderOrFail, transitionOrder } from "@/lib/services/orders";
-import { recordOrderSale } from "@/lib/services/ledger";
+import { recordCryptoReceivedSell, recordOrderSale } from "@/lib/services/ledger";
 import { notifyUser } from "@/lib/services/notifications";
 import { logAudit } from "@/lib/services/audit";
 import { assertPermission } from "@/lib/services/authz";
@@ -20,8 +20,12 @@ export interface VerificationInput {
   level: VerificationLevel;
   decision: PaymentDecision;
   justification: string;
+  /** BUY : montant fiat reçu (2 déc.) · SELL : montant crypto reçu (≤18 déc.) */
   amountReceived?: string;
+  /** BUY : référence Mobile Money vérifiée */
   verifiedReference?: string;
+  /** SELL : TXID du dépôt vérifié sur l'explorer (si le client ne l'a pas déclaré) */
+  depositTxid?: string;
 }
 
 const ACTION_PERMISSION: Record<VerificationAction, string> = {
@@ -105,7 +109,7 @@ export async function recordVerification(input: VerificationInput): Promise<void
     .limit(1)
     .maybeSingle();
 
-  if (input.action === "confirm") {
+  if (input.action === "confirm" && order.side !== "SELL") {
     const amount = input.amountReceived?.trim();
     if (!amount || !/^\d+(\.\d{1,2})?$/.test(amount)) {
       throw badRequest("Montant réellement reçu obligatoire (2 décimales max)");
@@ -150,6 +154,62 @@ export async function recordVerification(input: VerificationInput): Promise<void
     }
   }
 
+  // --- VENTE : contrôle du dépôt on-chain avant toute confirmation ---
+  let sellTxid: string | null = null;
+  if (input.action === "confirm" && order.side === "SELL") {
+    const amount = input.amountReceived?.trim();
+    if (!amount || !/^\d+(\.\d{1,18})?$/.test(amount)) {
+      throw badRequest("Montant crypto reçu obligatoire (jusqu'à 18 décimales)");
+    }
+    const received = Number(amount);
+    const expected = Number(order.crypto_amount);
+    if (!Number.isFinite(received) || received <= 0) {
+      throw badRequest("Montant crypto reçu invalide");
+    }
+    if (received < expected) {
+      throw badRequest(
+        "Montant crypto reçu inférieur au montant attendu — utilisez la décision AMOUNT_MISMATCH",
+      );
+    }
+    const txid = (order.deposit_txid ?? input.depositTxid ?? "").trim();
+    if (txid.length < 8 || txid.length > 128) {
+      throw badRequest(
+        "TXID du dépôt obligatoire (vérifié sur l'explorer) pour confirmer une vente",
+      );
+    }
+    const { error: depErr } = await supabase
+      .from("exchange_orders")
+      .update({ deposit_txid: txid, deposit_amount: amount })
+      .eq("id", order.id);
+    if (depErr) {
+      if (depErr.code === "23505") {
+        await logAudit({
+          actorId: input.actor.id,
+          actorRole: input.actor.role,
+          action: "sell.deposit_txid_duplicate_blocked",
+          entityType: "exchange_orders",
+          entityId: order.id,
+          data: { reference: order.reference, txid },
+        });
+        throw conflict(
+          "PAYMENT_ALREADY_USED",
+          "Ce TXID est déjà associé à une autre commande",
+        );
+      }
+      throw fromPostgresError(depErr) ?? badRequest("Enregistrement du dépôt impossible");
+    }
+    sellTxid = txid;
+  }
+
+  // Montant journalisé : fiat (BUY) ou valeur fiat du dépôt crypto (SELL,
+  // colonne numeric(18,2)) — le montant crypto exact reste sur deposit_amount.
+  const recordAmount =
+    input.action === "confirm"
+      ? order.side === "SELL"
+        ? (Number(order.total_fiat_amount) + Number(order.fee_amount)).toFixed(2)
+        : input.amountReceived
+      : null;
+
   // Enregistrement de la vérification (historique permanent)
   const { error: verifErr } = await supabase.from("payment_verifications").insert({
     order_id: order.id,
@@ -158,8 +218,13 @@ export async function recordVerification(input: VerificationInput): Promise<void
     level: input.level,
     decision: input.decision,
     justification,
-    amount_received: input.action === "confirm" ? input.amountReceived : null,
-    verified_reference: input.action === "confirm" ? input.verifiedReference?.trim() ?? null : null,
+    amount_received: recordAmount,
+    verified_reference:
+      input.action === "confirm"
+        ? order.side === "SELL"
+          ? sellTxid
+          : input.verifiedReference?.trim() ?? null
+        : null,
   });
   if (verifErr) throw fromPostgresError(verifErr) ?? badRequest("Enregistrement impossible");
 
@@ -185,29 +250,48 @@ export async function recordVerification(input: VerificationInput): Promise<void
 
   // Transition + effets de bord
   if (input.action === "confirm") {
-    // Écriture comptable AVANT l'ouverture de la voie crypto
-    await recordOrderSale(order, input.amountReceived!, input.actor);
-    await transitionOrder({
-      order,
-      to: "PAYMENT_RECEIVED",
-      actor: input.actor,
-      comment: justification,
-    });
-    await notifyUser({
-      userId: order.user_id,
-      type: "payment.confirmed",
-      title: "Paiement confirmé ✓",
-      body: `Nous avons bien reçu votre paiement pour la commande ${order.reference}. Le transfert crypto va être préparé.`,
-      data: { reference: order.reference, amount_received: input.amountReceived },
-      withEmail: true,
-    });
+    if (order.side === "SELL") {
+      // Écriture comptable : réception du dépôt crypto (dette fiats au client)
+      await recordCryptoReceivedSell(order, input.actor);
+      await transitionOrder({
+        order,
+        to: "PAYMENT_RECEIVED",
+        actor: input.actor,
+        comment: justification,
+      });
+      await notifyUser({
+        userId: order.user_id,
+        type: "payment.confirmed",
+        title: "Dépôt crypto confirmé ✓",
+        body: `Nous avons bien reçu votre dépôt pour la vente ${order.reference}. Le crédit Mobile Money va être préparé.`,
+        data: { reference: order.reference, amount_received: order.crypto_amount },
+        withEmail: true,
+      });
+    } else {
+      // Écriture comptable AVANT l'ouverture de la voie crypto
+      await recordOrderSale(order, input.amountReceived!, input.actor);
+      await transitionOrder({
+        order,
+        to: "PAYMENT_RECEIVED",
+        actor: input.actor,
+        comment: justification,
+      });
+      await notifyUser({
+        userId: order.user_id,
+        type: "payment.confirmed",
+        title: "Paiement confirmé ✓",
+        body: `Nous avons bien reçu votre paiement pour la commande ${order.reference}. Le transfert crypto va être préparé.`,
+        data: { reference: order.reference, amount_received: input.amountReceived },
+        withEmail: true,
+      });
+    }
   } else if (input.action === "reject") {
     await transitionOrder({ order, to: "REJECTED", actor: input.actor, comment: justification });
     await notifyUser({
       userId: order.user_id,
       type: "payment.rejected",
-      title: "Paiement rejeté",
-      body: `Votre paiement pour la commande ${order.reference} a été rejeté. Motif : ${justification}`,
+      title: order.side === "SELL" ? "Vente rejetée" : "Paiement rejeté",
+      body: `${order.side === "SELL" ? "Votre vente" : "Votre paiement"} pour la commande ${order.reference} ${order.side === "SELL" ? "a été rejetée" : "a été rejeté"}. Motif : ${justification}`,
       data: { reference: order.reference, decision: input.decision },
       withEmail: true,
     });

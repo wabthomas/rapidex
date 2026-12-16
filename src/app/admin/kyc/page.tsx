@@ -57,8 +57,8 @@ export default function AdminKycPage() {
       <div className="flex items-center gap-3">
         <IdCard size={26} className="text-accent-600" />
         <div>
-          <h1 className="text-2xl font-black text-navy-900">Vérifications d&apos;identité</h1>
-          <p className="text-sm text-slate-500">Dossiers KYC en attente d&apos;examen.</p>
+          <h1 className="text-2xl font-black text-slate-50">Vérifications d&apos;identité</h1>
+          <p className="text-sm text-slate-400">Dossiers KYC en attente d&apos;examen.</p>
         </div>
       </div>
 
@@ -67,7 +67,7 @@ export default function AdminKycPage() {
       {!items ? (
         <LoadingBlock />
       ) : items.length === 0 ? (
-        <div className="card px-5 py-12 text-center text-sm text-slate-500">
+        <div className="card px-5 py-12 text-center text-sm text-slate-400">
           Aucun dossier KYC en attente ✓
         </div>
       ) : (
@@ -76,25 +76,25 @@ export default function AdminKycPage() {
             <div key={k.id} className="card p-5">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="font-bold text-navy-900">{k.users.full_name ?? k.users.email}</p>
-                  <p className="text-xs text-slate-500">{k.users.email}</p>
+                  <p className="font-bold text-slate-50">{k.users.full_name ?? k.users.email}</p>
+                  <p className="text-xs text-slate-400">{k.users.email}</p>
                 </div>
-                <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-bold text-orange-700">
+                <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-bold text-orange-300">
                   EN ATTENTE
                 </span>
               </div>
               <dl className="mt-3 space-y-1 text-sm">
-                <div className="flex justify-between"><dt className="text-slate-500">Document</dt><dd className="font-medium">{k.document_type}</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">Numéro</dt><dd className="font-mono">{k.document_number}</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">Pays</dt><dd>{k.country}</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">Soumis le</dt><dd>{fd(k.submitted_at)}</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-400">Document</dt><dd className="font-medium">{k.document_type}</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-400">Numéro</dt><dd className="font-mono">{k.document_number}</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-400">Pays</dt><dd>{k.country}</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-400">Soumis le</dt><dd>{fd(k.submitted_at)}</dd></div>
               </dl>
               {/* Documents stockés en bucket privé — ouverture côté serveur à venir dans la V2 admin */}
               <div className="mt-4 flex gap-2">
                 <button
                   disabled={busy}
                   onClick={() => decide(k.id, "APPROVED")}
-                  className="btn-primary flex-1 bg-emerald-600 hover:bg-emerald-500"
+                  className="btn-primary flex-1 bg-emerald-600 hover:bg-emerald-500/150"
                 >
                   {busy ? <Spinner className="h-4 w-4 text-white" /> : <CheckCircle2 size={15} />}
                   Approuver
@@ -128,7 +128,7 @@ export default function AdminKycPage() {
           ))}
         </div>
       )}
-      <p className="text-center text-xs text-slate-400">
+      <p className="text-center text-xs text-slate-500">
         Les documents sont stockés dans le bucket privé kyc-documents (jamais public).
       </p>
     </div>

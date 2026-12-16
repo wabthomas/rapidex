@@ -276,3 +276,119 @@ KYC         : file d'attente · ouverture dossier · [Approuver] / [Rejeter + mo
 - **Toute décision admin exige une justification** (champ bloquant, ≥ 5 caractères).
 - **Erreurs** : alert inline (rouge) + toast ; succès : toast vert ; chargement : spinner.
 - **Accessibilité** : labels associés, focus cyan visible, cibles ≥ 44 px, contrastes AA.
+
+---
+
+## 6. Maquettes v2 — thème dark, marchés, portfolio, vente (Lot 1 + Lot 2)
+
+> Références : captures d'un échange crypto professionnel (dark, listes de
+> marchés denses, portfolio avec actions rapides). **Remplace la palette §1** :
+> le bleu nuit devient le fond, les surfaces passent en cartes sombres.
+
+### 6.1 Tokens dark (globals.css @theme)
+
+```
+fond app      : navy-950 #050b16 → dégradé slate-950
+cartes        : #0f172a (slate-900) + bord slate-800/60, ombre discrète
+texte         : titres slate-50 · corps slate-300 · secondaire slate-400
+accent        : cyan-500/400 (focus, liens, progression) — conservé
+confirmer     : emerald-500 · attente : amber-500 · erreur : red-500 — conservés
+boutons       : primary = cyan-600 ou blanc sur dark, secondary = bord slate-700
+inputs        : fond slate-900/80, bord slate-700, focus cyan
+```
+
+### 6.2 Navigation v2 (5 onglets)
+
+```
+Mobile : [🏠 Accueil] [📈 Marchés] [💰 Acheter] [📋 Transactions] [👤 Profil]
+Desktop : sidebar — Accueil · Marchés · Acheter · Transactions · Portfolio
+          · Notifications · KYC · Support · Profil  (+ Admin si RBAC)
+```
+
+### 6.3 Accueil (dark)
+
+```
+┌──────────────────────────────────────────────┐
+│ MG-Exchange            [🔔] [salut Prénom]   │
+├──────────────────────────────────────────────┤
+│ Valeur des achats            📈 sparkline    │
+│ 2 450 000 RWF                                │
+│ G et P : — (portefeuille non custodial)      │
+├──────┬──────┬──────┬─────────────────────────┤
+│ ⬇    │ ⬆    │ ⇄    │ 👤                     │
+│Acheter│Vendre│Historique│Profil   (actions)  │
+├──────────────────────────────────────────────┤
+│ Marchés                     [Tout voir ▸]    │
+│ Ⓜ USDT  TetherUS    1 355,00 RWF   +0,42% 🟢│
+│ Ⓜ BTC   Bitcoin   135 000 000 RWF  −3,10% 🔴│
+│ Ⓜ ETH   Ethereum      350 000 RWF  −1,20% 🔴│
+├──────────────────────────────────────────────┤
+│ Dernières commandes                          │
+│ MGX-…  50 USDT   68 766 RWF   [badge 🟠] ▸  │
+└──────────────────────────────────────────────┘
+```
+
+### 6.4 Marchés + détail
+
+```
+[Favoris ★] [Tous]            tri : Nom | Prix | Var 24 h
+┌──────────────────────────────────────────────┐
+│ Ⓜ USDT  TetherUS      1 355,00 RWF  +0,42%  │  ← tap → détail
+│ Ⓜ BTC   Bitcoin    135 000 000 RWF  −3,10%  │
+└──────────────────────────────────────────────┘
+Détail : prix actif, réseau disponible, [Acheter] [Vendre] (cyan/white)
+```
+
+### 6.5 Portfolio (dérivé des commandes — pas de wallet custodial)
+
+```
+Valeur totale achats      2 450 000 RWF
+Allocation : USDT 60% | BTC 25% | ETH 15%   (barre cyan/orange/slate)
+Soldes connus :
+  USDT  50,00    (3 commandes terminées)     ▸ détail
+  BTC   0,005    (1 commande en cours)
+```
+
+### 6.6 Formulaire VENTE (Acheter ↔ Vendre segmenté sur /buy)
+
+```
+[ Acheter | Vendre ]                     ← segmenté, Vendre = outline cyan
+Vendre : 12,50 USDT  →  vous recevez 16 812,50 RWF
+  (taux 1 355 − frais 1,5 % = 16 937,50 − 125 = …)  récap exact
+Numéro Mobile Money à créditer* : [0788……]  Opérateur* [MTN ▾]
+Réseau : TRON — adresse de dépôt de la plateforme (copie + confirmation)
+☐ Je confirme envoyer vers CETTE adresse, sur CE réseau
+[Créer la commande VENTE]
+```
+
+### 6.7 Instructions de dépôt (SELL — PAYMENT_PENDING)
+
+```
+Commande MGX-… (VENTE)            [En attente 🟠]   ⏳ 44:12
+Envoyez EXACTEMENT 12,50 USDT sur TRON (TRC-20)
+Adresse : T9yD14…9x7f7      [📋 copier]
+⚠ N'envoyez QUE sur ce réseau — autre réseau = perte
+[J'ai effectué le dépôt]  → champ TXID (optionnel) [8-128 car.]
+```
+
+### 6.8 Dossier admin SELL + payout MoMo
+
+```
+VENTE — vérification on-chain
+  Dépôt attendu : 12,50 USDT · réseau TRON · adresse plateforme
+  TXID déclaré : ab12…  [ouvrir explorer ↗]   [saisir TXID vérifié]
+  Montant crypto reçu* : [12.50]   (écart → AMOUNT_MISMATCH)
+  [Confirmer] [Rejeter] [Demander info] [Anomalie]  (justification ≥5 car.)
+
+File « Ventes à créditer » (PAYMENT_RECEIVED) :
+  [Préparer le crédit] → formulaire payout :
+  Opérateur [MTN▾] Numéro [0788…] Montant [16 812,50 RWF]
+  Référence opérateur* [________]  Envoyé le [datetime]
+  [Enregistrer le MoMo envoyé]  → ledger + CRYPTO_BROADCAST
+  [Confirmer le crédit client]  → COMPLETED (ou via confirmations)
+```
+
+### 6.9 Ce qui reste HORS SCOPE (ne pas construire)
+
+Futures, marge, chat, discover/feed, earn/staking, TradFi/Alpha, scanner QR,
+social/P2P, multi-devises hors RWF, app native.

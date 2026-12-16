@@ -41,6 +41,12 @@ function serializeDetail(detail: any) {
       createdAt: detail.order.created_at,
       updatedAt: detail.order.updated_at,
       metadata: detail.order.metadata,
+      // VENTE
+      payoutMomoNumber: detail.order.payout_momo_number,
+      payoutMomoOperator: detail.order.payout_momo_operator,
+      depositTxid: detail.order.deposit_txid,
+      depositAmount: detail.order.deposit_amount,
+      rateExpiresAt: detail.order.rate_expires_at,
     },
     crypto: detail.crypto && {
       symbol: detail.crypto.symbol,
@@ -118,6 +124,16 @@ function serializeDetail(detail: any) {
       status: r.status,
       momoReference: r.momo_reference,
       createdAt: r.created_at,
+    })),
+    payouts: (detail.payouts ?? []).map((p: any) => ({
+      amountFiat: p.amount_fiat,
+      currency: p.currency,
+      momoNumber: p.momo_number,
+      momoOperator: p.momo_operator,
+      momoReference: p.momo_reference,
+      status: p.status,
+      sentAt: p.sent_at,
+      confirmedAt: p.confirmed_at,
     })),
   };
 }

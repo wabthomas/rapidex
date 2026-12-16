@@ -68,9 +68,9 @@ ledger_entries (partie double, équilibrée)       audit_logs
 | `cryptocurrencies` | `symbol` unique (USDT, BTC, ETH…), `decimals`, bornes de commande, `is_active`, `sort_order` |
 | `blockchain_networks` | `code` unique (BTC, TRON, ETH, BSC, POLYGON, ARBITRUM, OPTIMISM, SOL), `chain_type`, `explorer_base_url`, `confirmations_required` |
 | `crypto_networks` | Lien crypto↔network (+ `contract_address` pour les tokens), bornes de transfert, `unique(crypto_id, network_id)` |
-| `exchange_rates` | Taux par crypto×devise (`quote_currency`), `rate`, `valid_from`/`valid_to`, `is_active` — taux actif = plus récent validé |
+| `exchange_rates` | Taux par crypto×devise (`quote_currency`), `rate`, `effective_from`/`effective_to` — taux actif = plus récent avec `effective_to` NULL |
 | `fees` | `fee_type` (`PERCENTAGE/FIXED/HYBRID`), `value`, `min_amount`, `max_amount` — appliqués par la lib `pricing.ts` |
-| `settings` | 9 paires clé/valeur (délai de paiement, confirmations requises, KYC au-dessus de…, min/max) |
+| `platform_settings` | Paires clé/valeur jsonb (délai de paiement, KYC au-dessus de…, min/max, `sell_rate_ttl_seconds`…) — lecture via `getSettings()` |
 
 ## 5. Commandes (cœur du domaine)
 
@@ -156,5 +156,66 @@ Historisation **automatique** (trigger `AFTER UPDATE OF status`) : `from_status`
   de suivi de confirmations (webhook explorateur / polling).
 - `payment_verifications` sépare déjà le niveau documentaire du niveau financier —
   un moteur de vision/OCR pourra l'alimenter sans changer le schéma.
-- `settings` + `fees` + `exchange_rates` portent tous les paramètres que
+- `platform_settings` + `fees` + `exchange_rates` portent tous les paramètres que
   l'automatisation tarifaire devra lire.
+
+---
+
+## 13. Migration 0006 — flux VENTE (SELL) et dépôts crypto
+
+> Fichier : `supabase/migrations/0006_sell_flow.sql`. N'ajoute **aucun** statut
+> ni transition : le cycle SELL réutilise les 13 statuts et les 29 transitions
+> existants avec la sémantique documentée dans `architecture.md` §11.2.
+
+### 13.1 Colonnes ajoutées à `exchange_orders`
+
+| Colonne | Type | Rôle |
+|---|---|---|
+| `payout_momo_number` | `text` | Numéro Mobile Money **du client** à créditer (SELL) |
+| `payout_momo_operator` | `text` | Opérateur de réception (MTN, AIRTEL, MPESA…) |
+| `deposit_txid` | `text` | TXID du dépôt client déclaré/vérifié (SELL), 8–128 |
+| `deposit_txid_norm` | `text` (généré) | `lower(btrim(txid))` — **unique partiel** : un TXID ne vaut que pour une commande |
+| `deposit_amount` | `numeric(36,18)` | Montant crypto réellement reçu (saisie admin à la validation) |
+| `rate_expires_at` | `timestamptz` | Fin de garantie du quote SELL |
+
+Contraintes : `deposit_txid` entre 8 et 128 caractères ; index unique partiel
+`uq_orders_deposit_txid` sur `deposit_txid_norm WHERE deposit_txid_norm IS NOT NULL`.
+
+### 13.2 Table `deposit_addresses`
+
+Adresse de dépôt **de la plateforme** par réseau (saisie par l'admin, jamais
+générée côté code — aucune clé privée) :
+
+```
+id uuid pk · network_id uuid unique → blockchain_networks · address text (26-200)
+label text · is_active bool · created_at · updated_at
+```
+
+RLS : lecture publique (actives), écriture service_role. Une seule adresse
+active par réseau (unique partiel sur `network_id WHERE is_active`).
+
+### 13.3 Table `fiat_payouts` (crédit Mobile Money)
+
+```
+id uuid pk · order_id uuid unique → exchange_orders (un payout par commande)
+amount_fiat numeric(18,2) > 0 · currency char(3)
+momo_number text · momo_operator text · momo_reference text (réf. opérateur, ≥3)
+status transfer_status (PENDING|BROADCAST|CONFIRMED|FAILED) — réutilise l'enum
+sent_by uuid → admin_users · sent_at · confirmed_at · failure_reason
+created_at · updated_at
+```
+
+- 1 payout **confirmé** par commande (unique) ; une référence opérateur est
+  obligatoire à l'enregistrement (preuve de l'envoi effectif, jamais simulé).
+- RLS : service_role ; lecture admin (`transfers.read`).
+
+### 13.4 Écritures ledger SELL (nouvelles fonctions de service)
+
+| Moment | Dr | Cr |
+|---|---|---|
+| Crypto reçue (validation SELL) | `1100_CRYPTO_INVENTORY` (brut) | `4010_EXCHANGE_FEES` (frais) + `2010_CUSTOMER_PAYABLE` (brut − frais) |
+| MoMo envoyé | `2010_CUSTOMER_PAYABLE` (brut − frais) | `1010_MOMO_CASH` (brut − frais) |
+
+Le calcul SELL : `payoutFiat = crypto × taux − frais` (symétrique du BUY où
+`total = brut + frais`). Fonctions : `computeSellQuote` (pricing) +
+`recordCryptoReceivedSell` / `recordMoMoPayout` (ledger).

@@ -9,7 +9,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           <Link href="/" aria-label="Retour à l'accueil">
             <Logo light />
           </Link>
-          <Link href="/" className="text-sm font-medium text-slate-400 hover:text-white">
+          <Link href="/" className="text-sm font-medium text-slate-500 hover:text-white">
             ← Retour à l&apos;accueil
           </Link>
         </div>
@@ -17,7 +17,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       <main className="flex flex-1 items-center justify-center px-4 py-10">
         <div className="w-full max-w-md">{children}</div>
       </main>
-      <footer className="pb-6 text-center text-xs text-slate-500">
+      <footer className="pb-6 text-center text-xs text-slate-400">
         Environnement de démonstration — données fictives
       </footer>
     </div>

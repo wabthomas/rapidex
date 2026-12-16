@@ -18,43 +18,89 @@ import type {
 } from "@/lib/types/db";
 import type { OrderStatus } from "@/lib/domain/status";
 
+/** Adresse de dépôt active de la plateforme pour un réseau (flux VENTE). */
+export async function getActiveDepositAddress(networkId: string): Promise<string | null> {
+  const supabase = createAdminClient();
+  const { data, error } = await supabase
+    .from("deposit_addresses")
+    .select("address")
+    .eq("network_id", networkId)
+    .eq("is_active", true)
+    .maybeSingle();
+  if (error) throw badRequest("Lecture de l'adresse de dépôt impossible");
+  return data?.address ?? null;
+}
+
 /**
  * Création d'une commande en brouillon (snapshot du taux et des frais).
- * La confirmation (DRAFT → PAYMENT_PENDING) fige le délai de paiement
- * et affecte un compte Mobile Money bénéficiaire.
+ *  - BUY : le client fournit son adresse de réception ; la confirmation
+ *    (DRAFT → PAYMENT_PENDING) affecte un compte Mobile Money bénéficiaire.
+ *  - SELL : l'adresse de dépôt de la plateforme (réseau) est affectée côté
+ *    serveur ; le client fournit son numéro Mobile Money à créditer.
  */
 export async function createDraftOrder(params: {
   actor: Actor;
+  side: "BUY" | "SELL";
   cryptoSymbol: string;
   networkCode: string;
   cryptoAmount: string;
-  walletAddress: string;
+  walletAddress?: string;
+  payoutMomoNumber?: string;
+  payoutMomoOperator?: string;
   ip?: string | null;
 }): Promise<{ order: ExchangeOrderRow }> {
-  const { actor } = params;
+  const { actor, side } = params;
   const supabase = createAdminClient();
 
   const quote = await getQuote({
     cryptoSymbol: params.cryptoSymbol,
     networkCode: params.networkCode,
     cryptoAmount: params.cryptoAmount,
+    side,
   });
 
-  const wallet = validateWalletAddress(quote.network.code, params.walletAddress);
-  if (!wallet.valid) {
-    throw badRequest(`Adresse de portefeuille invalide : ${wallet.reason}`, { code: wallet.code });
+  let walletAddress: string;
+  if (side === "SELL") {
+    const numero = params.payoutMomoNumber?.trim() ?? "";
+    const operateur = params.payoutMomoOperator?.trim() ?? "";
+    if (numero.length < 6 || numero.length > 30) {
+      throw badRequest("Numéro Mobile Money à créditer invalide (6 à 30 caractères)");
+    }
+    if (operateur.length < 2 || operateur.length > 30) {
+      throw badRequest("Opérateur Mobile Money requis pour une vente");
+    }
+    const deposit = await getActiveDepositAddress(quote.network.id);
+    if (!deposit) {
+      throw badRequest(
+        `Aucune adresse de dépôt configurée pour le réseau ${quote.network.code} — contactez le support`,
+      );
+    }
+    const w = validateWalletAddress(quote.network.code, deposit);
+    if (!w.valid) {
+      throw badRequest(`Adresse de dépôt plateforme invalide : ${w.reason}`, { code: w.code });
+    }
+    walletAddress = w.normalized;
+  } else {
+    if (!params.walletAddress) throw badRequest("Adresse de portefeuille requise");
+    const w = validateWalletAddress(quote.network.code, params.walletAddress);
+    if (!w.valid) {
+      throw badRequest(`Adresse de portefeuille invalide : ${w.reason}`, { code: w.code });
+    }
+    walletAddress = w.normalized;
   }
 
+  const fiatForBounds = side === "SELL" ? (quote.payoutFiat ?? "0") : quote.totalFiat;
   try {
     assertCryptoBounds(params.cryptoAmount, quote.minCrypto, quote.maxCrypto);
-    assertFiatBounds(quote.totalFiat, quote.minOrderFiat, quote.maxOrderFiat);
+    assertFiatBounds(fiatForBounds, quote.minOrderFiat, quote.maxOrderFiat);
   } catch (e) {
     throw badRequest(e instanceof Error ? e.message : "Montant hors bornes");
   }
 
   const settings = await getSettings();
   const kycThreshold = Number(settings["kyc_required_above_fiat"] ?? Infinity);
-  if (Number(quote.totalFiat) >= kycThreshold) {
+  const kycAmount = side === "SELL" ? Number(quote.grossFiat) : Number(quote.totalFiat);
+  if (kycAmount >= kycThreshold) {
     const { data: u } = await supabase.from("users").select("kyc_status").eq("id", actor.id).maybeSingle();
     if (!u || u.kyc_status !== "APPROVED") {
       throw forbidden("Vérification d'identité (KYC) requise pour ce montant");
@@ -65,19 +111,27 @@ export async function createDraftOrder(params: {
     .from("exchange_orders")
     .insert({
       user_id: actor.id,
-      side: "BUY",
+      side,
       crypto_id: quote.crypto.id,
       network_id: quote.network.id,
       crypto_amount: quote.cryptoAmount,
       crypto_received: quote.cryptoReceived,
-      wallet_address: wallet.normalized,
+      wallet_address: walletAddress,
       wallet_address_confirmed: false,
       fiat_currency: quote.fiatCurrency,
       rate: quote.rate,
       rate_id: quote.rateId,
       fee_amount: quote.feeFiat,
-      total_fiat_amount: quote.totalFiat,
+      // BUY : ce que le client paie (brut + frais) · SELL : ce qu'il reçoit (brut − frais)
+      total_fiat_amount: side === "SELL" ? quote.payoutFiat! : quote.totalFiat,
       status: "DRAFT",
+      ...(side === "SELL"
+        ? {
+            payout_momo_number: params.payoutMomoNumber!.trim(),
+            payout_momo_operator: params.payoutMomoOperator!.trim(),
+            rate_expires_at: quote.rateExpiresAt ?? null,
+          }
+        : {}),
       created_ip: params.ip ?? null,
       metadata: {
         fee_percentage: quote.feePercentage,
@@ -104,8 +158,11 @@ export async function createDraftOrder(params: {
   await notifyUser({
     userId: actor.id,
     type: "order.created",
-    title: "Commande créée",
-    body: `Votre commande ${data.reference} a été créée. Confirmez-la pour recevoir vos instructions de paiement.`,
+    title: side === "SELL" ? "Vente créée" : "Commande créée",
+    body:
+      side === "SELL"
+        ? `Votre vente ${data.reference} a été créée. Confirmez-la pour recevoir l'adresse de dépôt.`
+        : `Votre commande ${data.reference} a été créée. Confirmez-la pour recevoir vos instructions de paiement.`,
     data: { reference: data.reference },
     withEmail: true,
   });
@@ -162,7 +219,7 @@ export async function confirmOrder(params: {
   if (order.user_id !== params.actor.id) throw forbidden();
   if (order.status !== "DRAFT") throw conflict("INVALID_STATE", "Cette commande n'est plus modifiable");
 
-  const account = await pickPaymentAccount(order);
+  const account = order.side === "SELL" ? null : await pickPaymentAccount(order);
 
   const { data, error } = await supabase.rpc("app_set_order_status", {
     p_order_id: order.id,
@@ -195,14 +252,25 @@ export async function confirmOrder(params: {
     data: { reference: order.reference, payment_account: account?.label ?? null },
   });
 
-  await notifyUser({
-    userId: order.user_id,
-    type: "payment.instructions_available",
-    title: "Instructions de paiement disponibles",
-    body: `Payez exactement ${updated.total_fiat_amount} ${updated.fiat_currency} pour la commande ${updated.reference} avant l'échéance.`,
-    data: { reference: updated.reference, total: updated.total_fiat_amount },
-    withEmail: true,
-  });
+  if (updated.side === "SELL") {
+    await notifyUser({
+      userId: order.user_id,
+      type: "payment.instructions_available",
+      title: "Instructions de dépôt disponibles",
+      body: `Envoyez exactement ${updated.crypto_amount} ${String(updated.metadata?.crypto_symbol ?? "")} à l'adresse de dépôt pour la vente ${updated.reference}.`,
+      data: { reference: updated.reference, crypto_amount: updated.crypto_amount },
+      withEmail: true,
+    });
+  } else {
+    await notifyUser({
+      userId: order.user_id,
+      type: "payment.instructions_available",
+      title: "Instructions de paiement disponibles",
+      body: `Payez exactement ${updated.total_fiat_amount} ${updated.fiat_currency} pour la commande ${updated.reference} avant l'échéance.`,
+      data: { reference: updated.reference, total: updated.total_fiat_amount },
+      withEmail: true,
+    });
+  }
 
   return { order: updated };
 }
@@ -313,7 +381,7 @@ export async function getOrderDetail(reference: string, viewer: Actor) {
   if (viewer.role === "USER" && order.user_id !== viewer.id) throw forbidden();
 
   const supabase = createAdminClient();
-  const [crypto, network, account, history, submissions, verifications, transfers, disputes, refunds] =
+  const [crypto, network, account, history, submissions, verifications, transfers, disputes, refunds, payouts] =
     await Promise.all([
       supabase.from("cryptocurrencies").select("*").eq("id", order.crypto_id).single(),
       supabase.from("blockchain_networks").select("*").eq("id", order.network_id).single(),
@@ -346,6 +414,11 @@ export async function getOrderDetail(reference: string, viewer: Actor) {
         .order("created_at", { ascending: false }),
       supabase.from("disputes").select("*").eq("order_id", order.id).order("created_at"),
       supabase.from("refunds").select("*").eq("order_id", order.id).order("created_at"),
+      supabase
+        .from("fiat_payouts")
+        .select("*")
+        .eq("order_id", order.id)
+        .order("created_at", { ascending: false }),
     ]);
 
   const proofs = submissions.data?.flatMap((s) => s.payment_proofs ?? []) ?? [];
@@ -372,5 +445,6 @@ export async function getOrderDetail(reference: string, viewer: Actor) {
     transfers: transfers.data ?? [],
     disputes: disputes.data ?? [],
     refunds: refunds.data ?? [],
+    payouts: payouts.data ?? [],
   };
 }

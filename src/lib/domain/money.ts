@@ -45,6 +45,11 @@ export function addDec(a: Dec, b: Dec): Dec {
   return { v: x.v + y.v, scale: x.scale };
 }
 
+export function subDec(a: Dec, b: Dec): Dec {
+  const [x, y] = align(a, b);
+  return { v: x.v - y.v, scale: x.scale };
+}
+
 export function mulDec(a: Dec, b: Dec): Dec {
   return { v: a.v * b.v, scale: a.scale + b.scale };
 }
@@ -147,6 +152,23 @@ export function computeQuote(input: QuoteInput, fiatCurrency = "RWF"): Quote {
     totalFiat: formatDec(total, 2),
     fiatCurrency,
   };
+}
+
+/**
+ * Calcul du récapitulatif d'une VENTE (crypto → Mobile Money) :
+ *   brut = arrondi(crypto × taux), frais identiques au BUY,
+ *   montant crédité au client (payout) = brut − frais.
+ * Erreur si les frais dépassent la valeur (montant trop faible).
+ */
+export function computeSellQuote(input: QuoteInput, fiatCurrency = "RWF"): Quote & { payoutFiat: string } {
+  const base = computeQuote(input, fiatCurrency);
+  const gross = parseDec(base.grossFiat);
+  const fee = parseDec(base.feeFiat);
+  if (cmpDec(gross, fee) <= 0) {
+    throw new Error("Montant de vente trop faible : les frais dépassent la valeur du crypto");
+  }
+  const payout = subDec(gross, fee);
+  return { ...base, payoutFiat: formatDec(payout, 2) };
 }
 
 /** Vérifie qu'un montant fiat respecte les bornes min/max de la plateforme. */

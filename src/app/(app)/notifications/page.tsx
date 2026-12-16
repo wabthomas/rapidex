@@ -54,8 +54,8 @@ export default function NotificationsPage() {
     <div className="mx-auto max-w-2xl space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-black text-navy-900">Notifications</h1>
-          <p className="text-sm text-slate-500">
+          <h1 className="text-2xl font-black text-slate-50">Notifications</h1>
+          <p className="text-sm text-slate-400">
             {items.filter((n) => !n.read).length} non lue(s)
           </p>
         </div>
@@ -65,7 +65,7 @@ export default function NotificationsPage() {
       </div>
 
       {items.length === 0 ? (
-        <div className="card px-5 py-12 text-center text-sm text-slate-500">
+        <div className="card px-5 py-12 text-center text-sm text-slate-400">
           Aucune notification pour l&apos;instant.
         </div>
       ) : (
@@ -80,11 +80,11 @@ export default function NotificationsPage() {
                   {ICONS[n.type.split(".")[0]] ?? "🔔"}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-navy-900">{n.title}</p>
-                  <p className="mt-0.5 text-sm text-slate-600">{n.body}</p>
-                  <p className="mt-1 text-xs text-slate-400">{fmtDate(n.createdAt)}</p>
+                  <p className="text-sm font-bold text-slate-50">{n.title}</p>
+                  <p className="mt-0.5 text-sm text-slate-400">{n.body}</p>
+                  <p className="mt-1 text-xs text-slate-500">{fmtDate(n.createdAt)}</p>
                 </div>
-                {!n.read && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-orange-500" />}
+                {!n.read && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-orange-500/150" />}
               </div>
             );
             return (
@@ -105,7 +105,7 @@ export default function NotificationsPage() {
           })}
         </ul>
       )}
-      <p className="flex items-center justify-center gap-2 text-xs text-slate-400">
+      <p className="flex items-center justify-center gap-2 text-xs text-slate-500">
         <Bell size={12} /> Les notifications email sont enregistrées pour l&apos;envoi (phase workers).
       </p>
     </div>

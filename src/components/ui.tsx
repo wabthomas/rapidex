@@ -12,7 +12,7 @@ export function StatusBadge({ status, className }: { status: OrderStatus | strin
     <span
       className={cn(
         "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold",
-        STATUS_COLORS[s] ?? "bg-slate-100 text-slate-700",
+        STATUS_COLORS[s] ?? "bg-slate-800 text-slate-300",
         className,
       )}
     >
@@ -32,7 +32,7 @@ export function Spinner({ className }: { className?: string }) {
 
 export function LoadingBlock({ label = "Chargement…" }: { label?: string }) {
   return (
-    <div className="flex items-center justify-center gap-3 py-14 text-slate-500">
+    <div className="flex items-center justify-center gap-3 py-14 text-slate-400">
       <Spinner />
       <span className="text-sm">{label}</span>
     </div>
@@ -47,10 +47,10 @@ export function Alert({
   children: React.ReactNode;
 }) {
   const styles = {
-    info: "border-cyan-200 bg-cyan-50 text-cyan-900",
-    success: "border-emerald-200 bg-emerald-50 text-emerald-900",
-    warning: "border-orange-200 bg-orange-50 text-orange-900",
-    error: "border-red-200 bg-red-50 text-red-900",
+    info: "border-cyan-500/30 bg-cyan-500/10 text-cyan-200",
+    success: "border-emerald-500/30 bg-emerald-500/10 text-emerald-200",
+    warning: "border-orange-500/30 bg-orange-500/10 text-orange-200",
+    error: "border-red-500/30 bg-red-500/10 text-red-200",
   };
   return (
     <div className={cn("rounded-xl border px-4 py-3 text-sm", styles[kind])} role="alert">
@@ -94,13 +94,13 @@ export function Logo({ light = false }: { light?: boolean }) {
       <span
         className={cn(
           "flex h-8 w-8 items-center justify-center rounded-lg text-sm font-black",
-          light ? "bg-accent-500 text-navy-950" : "bg-navy-800 text-accent-400",
+          light ? "bg-accent-500 text-slate-50" : "bg-navy-800 text-accent-400",
         )}
         aria-hidden
       >
         MG
       </span>
-      <span className={cn("text-lg", light ? "text-white" : "text-navy-900")}>
+      <span className={cn("text-lg", light ? "text-white" : "text-slate-50")}>
         MG<span className="text-accent-600">-Exchange</span>
       </span>
     </span>
@@ -119,17 +119,17 @@ export function StatCard({
   tone?: "default" | "success" | "warning" | "danger" | "accent";
 }) {
   const tones = {
-    default: "border-slate-200",
-    success: "border-emerald-200 bg-emerald-50/50",
-    warning: "border-orange-200 bg-orange-50/50",
-    danger: "border-red-200 bg-red-50/50",
-    accent: "border-cyan-200 bg-cyan-50/50",
+    default: "border-slate-700",
+    success: "border-emerald-500/30 bg-emerald-500/10",
+    warning: "border-orange-500/30 bg-orange-500/10",
+    danger: "border-red-500/30 bg-red-500/10",
+    accent: "border-cyan-500/30 bg-cyan-500/10",
   };
   return (
     <div className={cn("card p-4", tones[tone])}>
-      <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
-      <p className="mt-1 text-2xl font-bold text-navy-900">{value}</p>
-      {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
+      <p className="text-xs font-medium uppercase tracking-wide text-slate-400">{label}</p>
+      <p className="mt-1 text-2xl font-bold text-slate-50">{value}</p>
+      {hint && <p className="mt-0.5 text-xs text-slate-400">{hint}</p>}
     </div>
   );
 }

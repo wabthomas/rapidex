@@ -12,7 +12,7 @@ export async function GET(req: Request) {
     await adminGuard(req, { permission: "orders.read" });
     const supabase = createAdminClient();
 
-    const [settings, rates, fees, accounts, methods, networks] = await Promise.all([
+    const [settings, rates, fees, accounts, methods, networks, depositAddresses] = await Promise.all([
       getSettings(),
       supabase
         .from("exchange_rates")
@@ -23,6 +23,10 @@ export async function GET(req: Request) {
       supabase.from("payment_accounts").select("*, payment_methods!inner(code, name)").order("created_at"),
       supabase.from("payment_methods").select("*").order("sort_order"),
       supabase.from("blockchain_networks").select("*").order("name"),
+      supabase
+        .from("deposit_addresses")
+        .select("*, blockchain_networks!inner(code)")
+        .order("created_at", { ascending: false }),
     ]);
 
     // Dernier taux actif par crypto/devise
@@ -82,6 +86,24 @@ export async function GET(req: Request) {
           explorerBaseUrl: row.explorer_base_url,
         };
       }),
+      depositAddresses: (depositAddresses.data ?? []).map((d) => {
+        const row = d as unknown as {
+          id: string;
+          address: string;
+          label: string | null;
+          is_active: boolean;
+          created_at: string;
+          blockchain_networks: { code: string };
+        };
+        return {
+          id: row.id,
+          networkCode: row.blockchain_networks.code,
+          address: row.address,
+          label: row.label,
+          isActive: row.is_active,
+          createdAt: row.created_at,
+        };
+      }),
     };
   });
 }
@@ -124,6 +146,18 @@ const putSchema = z.object({
         country: z.string().length(2),
         currency: z.string().length(3),
         instructions: z.string().max(1000).optional(),
+        isActive: z.boolean().default(true),
+      }),
+    )
+    .optional(),
+  /** Adresses de dépôt plateforme (VENTE crypto → MoMo) */
+  depositAddresses: z
+    .array(
+      z.object({
+        id: z.string().uuid().optional(),
+        networkCode: z.string().min(2).max(20),
+        address: z.string().trim().min(26).max(200),
+        label: z.string().trim().max(120).optional(),
         isActive: z.boolean().default(true),
       }),
     )
@@ -242,6 +276,55 @@ export async function PUT(req: Request) {
           if (error) throw badRequest("Compte Mobile Money refusé");
         }
         changed.push(`account:${a.label}`);
+      }
+    }
+
+    // --- Adresses de dépôt (VENTE) ---
+    if (input.depositAddresses?.length) {
+      const { validateWalletAddress } = await import("@/lib/domain/wallet");
+      for (const d of input.depositAddresses) {
+        const { data: network } = await supabase
+          .from("blockchain_networks")
+          .select("id")
+          .eq("code", d.networkCode)
+          .maybeSingle();
+        if (!network) throw notFound(`Réseau inconnu : ${d.networkCode}`);
+
+        const check = validateWalletAddress(d.networkCode, d.address);
+        if (!check.valid) {
+          throw badRequest(`Adresse de dépôt ${d.networkCode} invalide : ${check.reason ?? "format incorrect"}`);
+        }
+
+        if (d.id) {
+          const { error } = await supabase
+            .from("deposit_addresses")
+            .update({
+              address: d.address.trim(),
+              label: d.label ?? null,
+              is_active: d.isActive,
+            })
+            .eq("id", d.id);
+          if (error) {
+            if (error.code === "23505") {
+              throw badRequest("Une adresse est déjà active pour ce réseau — désactivez-la d'abord");
+            }
+            throw fromPostgresError(error) ?? badRequest("Adresse de dépôt refusée");
+          }
+        } else {
+          const { error } = await supabase.from("deposit_addresses").insert({
+            network_id: network.id,
+            address: d.address.trim(),
+            label: d.label ?? null,
+            is_active: d.isActive,
+          });
+          if (error) {
+            if (error.code === "23505") {
+              throw badRequest("Une adresse est déjà active pour ce réseau — désactivez-la d'abord");
+            }
+            throw fromPostgresError(error) ?? badRequest("Adresse de dépôt refusée");
+          }
+        }
+        changed.push(`deposit:${d.networkCode}`);
       }
     }
 

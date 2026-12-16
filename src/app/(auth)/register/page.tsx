@@ -45,8 +45,8 @@ export default function RegisterPage() {
 
   return (
     <div className="card p-7">
-      <h1 className="text-2xl font-black text-navy-900">Créer un compte</h1>
-      <p className="mt-1 text-sm text-slate-500">
+      <h1 className="text-2xl font-black text-slate-50">Créer un compte</h1>
+      <p className="mt-1 text-sm text-slate-400">
         Rejoignez MG-Exchange pour acheter des crypto par Mobile Money.
       </p>
 
@@ -113,7 +113,7 @@ export default function RegisterPage() {
         </button>
       </form>
 
-      <p className="mt-4 text-center text-sm text-slate-600">
+      <p className="mt-4 text-center text-sm text-slate-400">
         Déjà inscrit ?{" "}
         <Link href="/login" className="font-medium text-accent-600 hover:underline">
           Se connecter

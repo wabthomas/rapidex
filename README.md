@@ -54,8 +54,8 @@ npm run dev                       # http://localhost:3000
 ## Tests & qualité
 
 ```bash
-npx vitest run      # 51 tests : transitions de statut, décimales/frais, TOTP,
-                    #            validation d'adresses BTC/ETH/TRON/SOL, SHA-256
+npx vitest run      # 55 tests : transitions de statut, décimales/frais (BUY+SELL),
+                    #            TOTP, validation d'adresses BTC/ETH/TRON/SOL, SHA-256
 npx tsc --noEmit    # typage strict — 0 erreur
 npm run build       # build production
 ```
@@ -131,12 +131,17 @@ docs/                        architecture.md · database-schema.md · ui-mockups
 
 - ✅ **Phases 1–6** : socle, auth, catalogue/prix, commandes, vérification admin,
   exécution crypto manuelle, notifications in-app, back-office complet, tests, docs.
+- ✅ **v2 — VENTE crypto → Mobile Money** : devis SELL, adresses de dépôt par réseau
+  (config admin), déclaration de dépôt TXID, vérification on-chain, double validation,
+  crédits Mobile Money (`fiat_payouts`, réf. opérateur obligatoire), ledger dédié ;
+  refonte sombre (navy/cyan) + écrans Accueil, Marchés (variation 24 h issue de
+  l'historique des taux), Portfolio.
 - ⏳ **Phase 7 (automatisation)** : webhooks opérateurs Mobile Money → validation
   automatique documentaire ; node/worker de suivi de confirmations blockchain ;
   envoi crypto via API d'exchange/custodian (jamais de clé privée côté serveur web) ;
   e-mails transactionnels (Supabase SMTP/Resend).
-- ❌ Hors MVP (préparé côté schéma seulement) : vente de crypto, P2P, wallet
-  multi-soldes, app mobile, multi-pays.
+- ❌ Hors MVP (préparé côté schéma seulement) : P2P, wallet multi-soldes,
+  app mobile, multi-pays, futures/marge, earn/staking.
 
 ## Licence
 

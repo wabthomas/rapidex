@@ -66,8 +66,8 @@ export default function ProfilePage() {
     <div className="mx-auto max-w-2xl space-y-5">
       <Toast message={toast} onClose={() => setToast(null)} />
       <div>
-        <h1 className="text-2xl font-black text-navy-900">Mon profil</h1>
-        <p className="text-sm text-slate-500">Compte créé le {fmtDate(me?.user.created_at)}</p>
+        <h1 className="text-2xl font-black text-slate-50">Mon profil</h1>
+        <p className="text-sm text-slate-400">Compte créé le {fmtDate(me?.user.created_at)}</p>
       </div>
 
       {error && <Alert kind="error">{error}</Alert>}
@@ -75,18 +75,18 @@ export default function ProfilePage() {
       <div className="card p-5">
         <div className="flex items-center justify-between">
           <div>
-            <p className="font-bold text-navy-900">{me?.user.email}</p>
-            <p className="text-xs text-slate-500">Compte {me?.user.status === "ACTIVE" ? "actif" : me?.user.status}</p>
+            <p className="font-bold text-slate-50">{me?.user.email}</p>
+            <p className="text-xs text-slate-400">Compte {me?.user.status === "ACTIVE" ? "actif" : me?.user.status}</p>
           </div>
           <div className="text-right">
-            <p className="text-xs text-slate-500">Vérification d&apos;identité</p>
+            <p className="text-xs text-slate-400">Vérification d&apos;identité</p>
             <span
               className={`text-sm font-bold ${
                 me?.user.kyc_status === "APPROVED"
                   ? "text-emerald-600"
                   : me?.user.kyc_status === "PENDING"
                     ? "text-orange-600"
-                    : "text-slate-500"
+                    : "text-slate-400"
               }`}
             >
               {me?.user.kyc_status === "APPROVED"
@@ -100,7 +100,7 @@ export default function ProfilePage() {
       </div>
 
       <form onSubmit={save} className="card space-y-4 p-5">
-        <h2 className="font-bold text-navy-900">Informations personnelles</h2>
+        <h2 className="font-bold text-slate-50">Informations personnelles</h2>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="label" htmlFor="fullName">Nom complet</label>

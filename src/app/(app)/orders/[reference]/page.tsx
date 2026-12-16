@@ -27,6 +27,7 @@ interface Detail {
   order: {
     reference: string;
     status: OrderStatus;
+    side: "BUY" | "SELL";
     cryptoAmount: string;
     cryptoReceived: string;
     walletAddress: string;
@@ -40,6 +41,11 @@ interface Detail {
     completedAt: string | null;
     createdAt: string;
     metadata: Record<string, unknown>;
+    payoutMomoNumber: string | null;
+    payoutMomoOperator: string | null;
+    depositTxid: string | null;
+    depositAmount: string | null;
+    rateExpiresAt: string | null;
   };
   crypto: { symbol: string; name: string } | null;
   network: {
@@ -84,6 +90,16 @@ interface Detail {
   }[];
   disputes: { id: string; reason: string; status: string; createdAt: string }[];
   refunds: { id: string; amount: string; currency: string; status: string; momoReference: string | null }[];
+  payouts: {
+    amountFiat: string;
+    currency: string;
+    momoNumber: string;
+    momoOperator: string;
+    momoReference: string;
+    status: string;
+    sentAt: string | null;
+    confirmedAt: string | null;
+  }[];
 }
 
 function CopyButton({ value, label }: { value: string; label?: string }) {
@@ -106,7 +122,7 @@ function CopyButton({ value, label }: { value: string; label?: string }) {
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
       }}
-      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-400 hover:bg-slate-800/60"
     >
       {copied ? <CheckCircle2 size={13} className="text-emerald-600" /> : <Copy size={13} />}
       {copied ? "Copié !" : (label ?? "Copier")}
@@ -138,8 +154,11 @@ export default function OrderDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; kind: "success" | "error" } | null>(null);
 
-  // État formulaire de dépôt
+  // État formulaire de dépôt (BUY) / déclaration de dépôt crypto (SELL)
   const [showProofForm, setShowProofForm] = useState(false);
+  const [showDepositForm, setShowDepositForm] = useState(false);
+  const [depositTxid, setDepositTxid] = useState("");
+  const [depositConfirmed, setDepositConfirmed] = useState(false);
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [proofPreview, setProofPreview] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -237,6 +256,28 @@ export default function OrderDetailPage() {
     }
   }
 
+  async function submitDepositDeclaration(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError(null);
+    if (!depositConfirmed) {
+      setFormError("Confirmez l'envoi de la crypto à l'adresse de dépôt");
+      return;
+    }
+    setSending(true);
+    try {
+      await api.post(`/api/orders/${reference}/submission`, {
+        txid: depositTxid.trim() || undefined,
+      });
+      setShowDepositForm(false);
+      await load();
+      setToast({ msg: "Dépôt déclaré — vérification sur la blockchain en cours", kind: "success" });
+    } catch (err) {
+      setFormError(err instanceof RequestError ? err.message : "Déclaration impossible");
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function submitDispute(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
@@ -255,6 +296,8 @@ export default function OrderDetailPage() {
 
   const symbol = detail.crypto?.symbol ?? "";
   const transfer = detail.transfers[0];
+  const isSell = order.side === "SELL";
+  const payout = detail.payouts?.[0] ?? null;
   const canSubmitProof =
     order.status === "PAYMENT_PENDING" || order.status === "PAYMENT_SUBMITTED";
 
@@ -266,11 +309,17 @@ export default function OrderDetailPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-xl font-black text-navy-900 md:text-2xl">{order.reference}</h1>
+            <h1 className="text-xl font-black text-slate-50 md:text-2xl">{order.reference}</h1>
             <StatusBadge status={order.status} />
           </div>
-          <p className="mt-1 text-sm text-slate-500">
-            {fmtCrypto(order.cryptoReceived, symbol)} · créée le {fmtDate(order.createdAt)}
+          <p className="mt-1 text-sm text-slate-400">
+            <span className="mr-1.5 rounded-md bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-400">
+              {isSell ? "Vente" : "Achat"}
+            </span>
+            {isSell
+              ? `${order.cryptoAmount} ${symbol} vendus`
+              : fmtCrypto(order.cryptoReceived, symbol)}{" "}
+            · créée le {fmtDate(order.createdAt)}
           </p>
         </div>
         <button
@@ -293,25 +342,25 @@ export default function OrderDetailPage() {
                 <div
                   className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
                     done
-                      ? "bg-emerald-500 text-white"
+                      ? "bg-emerald-500/150 text-white"
                       : current
                         ? bad
-                          ? "bg-red-500 text-white"
+                          ? "bg-red-500/150 text-white"
                           : "bg-accent-500 text-white"
-                        : "bg-slate-200 text-slate-500"
+                        : "bg-slate-700 text-slate-400"
                   }`}
                 >
                   {done ? "✓" : i + 1}
                 </div>
                 <span
                   className={`ml-1.5 hidden text-[11px] font-medium md:inline ${
-                    current ? "text-navy-900" : done ? "text-emerald-700" : "text-slate-400"
+                    current ? "text-slate-50" : done ? "text-emerald-300" : "text-slate-500"
                   }`}
                 >
                   {s.label}
                 </span>
                 {i < CLIENT_STEPS.length - 1 && (
-                  <span className={`mx-1.5 h-px w-4 md:w-6 ${done ? "bg-emerald-400" : "bg-slate-200"}`} />
+                  <span className={`mx-1.5 h-px w-4 md:w-6 ${done ? "bg-emerald-400" : "bg-slate-700"}`} />
                 )}
               </li>
             );
@@ -324,38 +373,125 @@ export default function OrderDetailPage() {
       {/* ===== DRAFT : récapitulatif + confirmation ===== */}
       {order.status === "DRAFT" && (
         <div className="card p-5">
-          <h2 className="font-bold text-navy-900">Confirmez votre commande</h2>
+          <h2 className="font-bold text-slate-50">
+            {isSell ? "Confirmez votre vente" : "Confirmez votre commande"}
+          </h2>
           <dl className="mt-4 space-y-2 text-sm">
-            <div className="flex justify-between"><dt className="text-slate-500">Vous recevez</dt><dd className="font-bold">{fmtCrypto(order.cryptoReceived, symbol)}</dd></div>
-            <div className="flex justify-between"><dt className="text-slate-500">Réseau</dt><dd>{detail.network?.name} ({detail.network?.code})</dd></div>
-            <div className="flex justify-between"><dt className="text-slate-500">Adresse destinataire</dt><dd className="max-w-[60%] truncate font-mono text-xs">{order.walletAddress}</dd></div>
-            <div className="flex justify-between"><dt className="text-slate-500">Frais</dt><dd>{fmtFiat(order.feeAmount, order.fiatCurrency)}</dd></div>
-            <div className="flex justify-between border-t border-slate-100 pt-2 text-base">
-              <dt className="font-bold">Total à payer</dt>
-              <dd className="font-black text-accent-600">{fmtFiat(order.totalFiatAmount, order.fiatCurrency)}</dd>
-            </div>
+            {isSell ? (
+              <>
+                <div className="flex justify-between"><dt className="text-slate-400">Vous vendez</dt><dd className="font-bold">{order.cryptoAmount} {symbol}</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-400">Réseau</dt><dd>{detail.network?.name} ({detail.network?.code})</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-400">Adresse de dépôt</dt><dd className="max-w-[60%] truncate font-mono text-xs">{order.walletAddress}</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-400">Crédit estimé (net)</dt><dd className="font-bold text-emerald-300">{fmtFiat(order.totalFiatAmount, order.fiatCurrency)}</dd></div>
+              </>
+            ) : (
+              <>
+                <div className="flex justify-between"><dt className="text-slate-400">Vous recevez</dt><dd className="font-bold">{fmtCrypto(order.cryptoReceived, symbol)}</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-400">Réseau</dt><dd>{detail.network?.name} ({detail.network?.code})</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-400">Adresse destinataire</dt><dd className="max-w-[60%] truncate font-mono text-xs">{order.walletAddress}</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-400">Frais</dt><dd>{fmtFiat(order.feeAmount, order.fiatCurrency)}</dd></div>
+                <div className="flex justify-between border-t border-slate-800 pt-2 text-base">
+                  <dt className="font-bold">Total à payer</dt>
+                  <dd className="font-black text-accent-600">{fmtFiat(order.totalFiatAmount, order.fiatCurrency)}</dd>
+                </div>
+              </>
+            )}
           </dl>
-          <label className="mt-4 flex cursor-pointer items-start gap-2 text-sm text-slate-600">
+          <label className="mt-4 flex cursor-pointer items-start gap-2 text-sm text-slate-400">
             <input
               type="checkbox"
               className="mt-0.5 h-4 w-4"
               checked={confirmAddr}
               onChange={(e) => setConfirmAddr(e.target.checked)}
             />
-            Je confirme l&apos;adresse du portefeuille destinataire ({order.walletAddress}).
+            {isSell
+              ? "Je confirme avoir copié l'adresse de dépôt de la plateforme et n'envoyer la crypto que sur ce réseau."
+              : `Je confirme l'adresse du portefeuille destinataire (${order.walletAddress}).`}
           </label>
           <button onClick={confirmOrder} disabled={confirming} className="btn-primary mt-4 w-full">
             {confirming && <Spinner className="h-4 w-4 text-white" />}
-            Confirmer et recevoir les instructions de paiement
+            {isSell
+              ? "Confirmer et recevoir les instructions de dépôt"
+              : "Confirmer et recevoir les instructions de paiement"}
           </button>
         </div>
       )}
 
-      {/* ===== PAYMENT_PENDING : instructions + bouton dépôt ===== */}
-      {order.status === "PAYMENT_PENDING" && detail.paymentAccount && (
+      {/* ===== SELL · PAYMENT_PENDING : instructions de dépôt crypto ===== */}
+      {isSell && order.status === "PAYMENT_PENDING" && (
+        <div className="card border-t-4 border-t-orange-500 p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="font-bold text-slate-50">Instructions de dépôt</h2>
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-orange-400">
+              <Clock size={14} />
+              {order.rateExpiresAt && <Countdown deadline={order.rateExpiresAt} />}
+            </span>
+          </div>
+
+          <div className="mt-4 rounded-xl bg-navy-900 p-4 text-white">
+            <p className="text-xs uppercase tracking-wide text-slate-500">
+              Montant exact à envoyer sur {detail.network?.name}
+            </p>
+            <p className="mt-1 text-3xl font-black text-orange-400">
+              {order.cryptoAmount} {symbol}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Envoyez EXACTEMENT cette quantité sur le réseau {detail.network?.code} — un envoi sur
+              un autre réseau est irrécupérable.
+            </p>
+          </div>
+
+          <dl className="mt-4 space-y-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <dt className="text-slate-400">Adresse de dépôt (plateforme)</dt>
+              <dd className="flex items-center gap-2">
+                <span className="break-all font-mono text-xs font-bold text-slate-100">
+                  {order.walletAddress}
+                </span>
+                <CopyButton value={order.walletAddress} />
+              </dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-slate-400">Réseau</dt>
+              <dd className="font-bold text-slate-50">{detail.network?.name} ({detail.network?.code})</dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-slate-400">Vous recevrez (net)</dt>
+              <dd className="font-bold text-emerald-300">
+                {fmtFiat(order.totalFiatAmount, order.fiatCurrency)} sur {order.payoutMomoOperator}{" "}
+                <span className="font-mono">{order.payoutMomoNumber}</span>
+              </dd>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <dt className="text-slate-400">Référence de commande</dt>
+              <dd className="flex items-center gap-2">
+                <span className="font-mono font-bold">{order.reference}</span>
+                <CopyButton value={order.reference} />
+              </dd>
+            </div>
+          </dl>
+
+          <p className="mt-4 rounded-xl bg-slate-800/60 p-3 text-xs leading-relaxed text-slate-400">
+            <strong>Procédure :</strong> envoyez la crypto depuis votre portefeuille vers l&apos;adresse
+            ci-dessus, puis déclarez le dépôt (TXID recommandé). Un agent vérifie la transaction sur
+            la blockchain avant tout crédit Mobile Money.
+          </p>
+
+          <button
+            onClick={() => setShowDepositForm((v) => !v)}
+            className="btn-accent mt-5 w-full"
+          >
+            <Upload size={16} />
+            J&apos;ai envoyé la crypto — déclarer le dépôt
+          </button>
+        </div>
+      )}
+
+      {/* ===== ACHAT · PAYMENT_PENDING : instructions + bouton dépôt ===== */}
+      {!isSell && order.status === "PAYMENT_PENDING" && detail.paymentAccount && (
         <div className="card border-t-4 border-t-accent-500 p-5">
           <div className="flex items-center justify-between">
-            <h2 className="font-bold text-navy-900">Instructions de paiement</h2>
+            <h2 className="font-bold text-slate-50">Instructions de paiement</h2>
             <span className="flex items-center gap-1.5 text-xs font-semibold text-orange-600">
               <Clock size={14} />
               {order.paymentDeadline ? <Countdown deadline={order.paymentDeadline} /> : ""}
@@ -363,44 +499,44 @@ export default function OrderDetailPage() {
           </div>
 
           <div className="mt-4 rounded-xl bg-navy-900 p-4 text-white">
-            <p className="text-xs uppercase tracking-wide text-slate-400">Montant exact à envoyer</p>
+            <p className="text-xs uppercase tracking-wide text-slate-500">Montant exact à envoyer</p>
             <p className="mt-1 text-3xl font-black text-accent-400">
               {fmtFiat(order.totalFiatAmount, order.fiatCurrency)}
             </p>
-            <p className="mt-1 text-xs text-slate-400">
+            <p className="mt-1 text-xs text-slate-500">
               Envoyez EXACTEMENT ce montant — un écart retarde la vérification.
             </p>
           </div>
 
           <dl className="mt-4 space-y-3 text-sm">
             <div className="flex items-center justify-between gap-2">
-              <dt className="text-slate-500">Opérateur</dt>
-              <dd className="font-bold text-navy-900">
+              <dt className="text-slate-400">Opérateur</dt>
+              <dd className="font-bold text-slate-50">
                 {detail.paymentAccount.methodName} · {detail.paymentAccount.label}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <dt className="text-slate-500">Bénéficiaire</dt>
-              <dd className="font-bold text-navy-900">{detail.paymentAccount.accountHolderName}</dd>
+              <dt className="text-slate-400">Bénéficiaire</dt>
+              <dd className="font-bold text-slate-50">{detail.paymentAccount.accountHolderName}</dd>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <dt className="text-slate-500">Numéro Mobile Money</dt>
+              <dt className="text-slate-400">Numéro Mobile Money</dt>
               <dd className="flex items-center gap-2">
-                <span className="font-mono text-base font-bold text-navy-900">
+                <span className="font-mono text-base font-bold text-slate-50">
                   {detail.paymentAccount.accountNumber}
                 </span>
                 <CopyButton value={detail.paymentAccount.accountNumber.replace(/\s/g, "")} label="Copier le numéro" />
               </dd>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <dt className="text-slate-500">Montant</dt>
+              <dt className="text-slate-400">Montant</dt>
               <dd className="flex items-center gap-2">
                 <span className="font-bold">{fmtFiat(order.totalFiatAmount, order.fiatCurrency)}</span>
                 <CopyButton value={String(order.totalFiatAmount)} label="Copier le montant" />
               </dd>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <dt className="text-slate-500">Référence de commande</dt>
+              <dt className="text-slate-400">Référence de commande</dt>
               <dd className="flex items-center gap-2">
                 <span className="font-mono font-bold">{order.reference}</span>
                 <CopyButton value={order.reference} />
@@ -409,7 +545,7 @@ export default function OrderDetailPage() {
           </dl>
 
           {detail.paymentAccount.instructions && (
-            <p className="mt-4 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
+            <p className="mt-4 rounded-xl bg-slate-800/60 p-3 text-xs leading-relaxed text-slate-400">
               <strong>Procédure :</strong> {detail.paymentAccount.instructions}
             </p>
           )}
@@ -421,10 +557,56 @@ export default function OrderDetailPage() {
         </div>
       )}
 
-      {/* ===== Formulaire de preuve ===== */}
-      {showProofForm && canSubmitProof && (
+      {/* ===== SELL · formulaire de déclaration de dépôt ===== */}
+      {isSell && showDepositForm && canSubmitProof && (
+        <form onSubmit={submitDepositDeclaration} className="card space-y-4 border-t-4 border-t-orange-500 p-5">
+          <h2 className="font-bold text-slate-50">Déclaration du dépôt crypto</h2>
+          {formError && <Alert kind="error">{formError}</Alert>}
+
+          <div>
+            <label className="label" htmlFor="depositTxid">
+              Transaction hash (TXID) — recommandé
+            </label>
+            <input
+              id="depositTxid"
+              className="input font-mono text-xs"
+              placeholder="Hash de votre envoi (8 à 128 caractères)"
+              value={depositTxid}
+              onChange={(e) => setDepositTxid(e.target.value.trim())}
+              spellCheck={false}
+            />
+            <p className="mt-1 text-xs text-slate-400">
+              Visible dans votre portefeuille ou sur l&apos;explorateur {detail.network?.code}.
+            </p>
+          </div>
+
+          <label className="flex cursor-pointer items-start gap-2 rounded-xl bg-slate-800/60 p-3 text-sm text-slate-300">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4"
+              checked={depositConfirmed}
+              onChange={(e) => setDepositConfirmed(e.target.checked)}
+            />
+            Je confirme avoir envoyé {order.cryptoAmount} {symbol} à l&apos;adresse de dépôt de la
+            plateforme sur le réseau {detail.network?.code}.
+          </label>
+
+          <div className="flex gap-3">
+            <button type="button" onClick={() => setShowDepositForm(false)} className="btn-secondary flex-1">
+              Annuler
+            </button>
+            <button type="submit" disabled={sending} className="btn-primary flex-1">
+              {sending && <Spinner className="h-4 w-4 text-white" />}
+              Déclarer le dépôt
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* ===== ACHAT · formulaire de preuve ===== */}
+      {!isSell && showProofForm && canSubmitProof && (
         <form onSubmit={submitProof} className="card space-y-4 border-t-4 border-t-emerald-500 p-5">
-          <h2 className="font-bold text-navy-900">Déclaration du paiement</h2>
+          <h2 className="font-bold text-slate-50">Déclaration du paiement</h2>
           {formError && <Alert kind="error">{formError}</Alert>}
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -495,20 +677,20 @@ export default function OrderDetailPage() {
               className="input"
               onChange={(e) => onFileChange(e.target.files?.[0] ?? null)}
             />
-            <p className="mt-1 text-xs text-slate-500">Formats : JPG, JPEG, PNG, WEBP · 5 Mo maximum</p>
+            <p className="mt-1 text-xs text-slate-400">Formats : JPG, JPEG, PNG, WEBP · 5 Mo maximum</p>
             {proofPreview && (
               <div className="mt-3">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={proofPreview}
                   alt="Aperçu du justificatif"
-                  className="max-h-64 rounded-xl border border-slate-200 object-contain"
+                  className="max-h-64 rounded-xl border border-slate-700 object-contain"
                 />
               </div>
             )}
           </div>
 
-          <label className="flex cursor-pointer items-start gap-2 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
+          <label className="flex cursor-pointer items-start gap-2 rounded-xl bg-slate-800/60 p-3 text-sm text-slate-300">
             <input
               type="checkbox"
               className="mt-0.5 h-4 w-4"
@@ -531,18 +713,69 @@ export default function OrderDetailPage() {
         </form>
       )}
 
-      {/* ===== Justificatif déposé ===== */}
-      {detail.submission && (order.status === "PAYMENT_SUBMITTED" || order.status === "PAYMENT_UNDER_REVIEW") && (
+      {/* ===== SELL · dépôt déclaré (attente vérification) ===== */}
+      {isSell &&
+        (order.status === "PAYMENT_SUBMITTED" || order.status === "PAYMENT_UNDER_REVIEW") && (
+          <div className="card p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-bold text-slate-50">Dépôt déclaré</h2>
+              <StatusBadge status={order.status} />
+            </div>
+            <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-slate-400">Quantité à recevoir</dt>
+                <dd className="font-bold">{order.cryptoAmount} {symbol}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-400">Adresse de dépôt</dt>
+                <dd className="truncate font-mono text-xs">{order.walletAddress}</dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-slate-400">Transaction (TXID)</dt>
+                <dd className="break-all font-mono text-xs">
+                  {order.depositTxid ? (
+                    <a
+                      href={`https://${detail.network?.explorerBaseUrl ?? ""}${order.depositTxid}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-1 font-bold text-accent-400 hover:underline"
+                    >
+                      {order.depositTxid.slice(0, 28)}… <ExternalLink size={12} />
+                    </a>
+                  ) : (
+                    <span className="text-slate-500">Non fourni — à confirmer par l&apos;agent</span>
+                  )}
+                </dd>
+              </div>
+            </dl>
+            {order.status === "PAYMENT_UNDER_REVIEW" && (
+              <p className="mt-4 flex items-center gap-2 rounded-xl bg-cyan-500/15 p-3 text-sm text-cyan-200">
+                <ShieldAlert size={16} />
+                Vérification sur la blockchain en cours — un agent contrôle la réception réelle du
+                dépôt.
+                {lastHistoryComment ? ` (${lastHistoryComment})` : ""}
+              </p>
+            )}
+            {!showDepositForm && canSubmitProof && order.status === "PAYMENT_SUBMITTED" && (
+              <button onClick={() => setShowDepositForm(true)} className="btn-secondary mt-4">
+                Corriger / compléter la déclaration (TXID)
+              </button>
+            )}
+          </div>
+        )}
+
+      {/* ===== ACHAT · justificatif déposé ===== */}
+      {!isSell && detail.submission && (order.status === "PAYMENT_SUBMITTED" || order.status === "PAYMENT_UNDER_REVIEW") && (
         <div className="card p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-bold text-navy-900">Justificatif transmis</h2>
+            <h2 className="font-bold text-slate-50">Justificatif transmis</h2>
             <StatusBadge status={order.status} />
           </div>
           <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-            <div><dt className="text-slate-500">Référence déclarée</dt><dd className="font-mono font-bold">{detail.submission.transactionReference}</dd></div>
-            <div><dt className="text-slate-500">Montant déclaré</dt><dd className="font-bold">{fmtFiat(detail.submission.declaredAmount, detail.submission.currency)}</dd></div>
-            <div><dt className="text-slate-500">Numéro expéditeur</dt><dd className="font-mono">{detail.submission.senderNumber}</dd></div>
-            <div><dt className="text-slate-500">Déposé le</dt><dd>{fmtDate(detail.submission.submittedAt)}</dd></div>
+            <div><dt className="text-slate-400">Référence déclarée</dt><dd className="font-mono font-bold">{detail.submission.transactionReference}</dd></div>
+            <div><dt className="text-slate-400">Montant déclaré</dt><dd className="font-bold">{fmtFiat(detail.submission.declaredAmount, detail.submission.currency)}</dd></div>
+            <div><dt className="text-slate-400">Numéro expéditeur</dt><dd className="font-mono">{detail.submission.senderNumber}</dd></div>
+            <div><dt className="text-slate-400">Déposé le</dt><dd>{fmtDate(detail.submission.submittedAt)}</dd></div>
           </dl>
           {detail.proofUrl && (
             <div className="mt-4">
@@ -550,12 +783,12 @@ export default function OrderDetailPage() {
               <img
                 src={detail.proofUrl}
                 alt="Justificatif de paiement"
-                className="max-h-72 rounded-xl border border-slate-200 object-contain"
+                className="max-h-72 rounded-xl border border-slate-700 object-contain"
               />
             </div>
           )}
           {order.status === "PAYMENT_UNDER_REVIEW" && (
-            <p className="mt-4 flex items-center gap-2 rounded-xl bg-cyan-50 p-3 text-sm text-cyan-900">
+            <p className="mt-4 flex items-center gap-2 rounded-xl bg-cyan-500/15 p-3 text-sm text-cyan-200">
               <ShieldAlert size={16} />
               Vérification en cours — un administrateur contrôle la réception réelle des fonds.
               {lastHistoryComment ? ` (${lastHistoryComment})` : ""}
@@ -573,26 +806,95 @@ export default function OrderDetailPage() {
       {order.status === "PAYMENT_RECEIVED" && (
         <div className="card border-t-4 border-t-emerald-500 p-5 text-center">
           <CheckCircle2 size={40} className="mx-auto text-emerald-500" />
-          <h2 className="mt-3 text-lg font-bold text-navy-900">Paiement confirmé ✓</h2>
-          <p className="mt-1 text-sm text-slate-600">
-            Nous avons bien reçu {fmtFiat(order.totalFiatAmount, order.fiatCurrency)}.
-            Le transfert de {fmtCrypto(order.cryptoReceived, symbol)} va être exécuté par notre équipe.
+          <h2 className="mt-3 text-lg font-bold text-slate-50">
+            {isSell ? "Dépôt confirmé ✓" : "Paiement confirmé ✓"}
+          </h2>
+          <p className="mt-1 text-sm text-slate-400">
+            {isSell ? (
+              <>
+                Votre dépôt de {order.cryptoAmount} {symbol} est confirmé. Le crédit de{" "}
+                {fmtFiat(order.totalFiatAmount, order.fiatCurrency)} sur {order.payoutMomoOperator}{" "}
+                <span className="font-mono">{order.payoutMomoNumber}</span> va être exécuté par notre
+                équipe.
+              </>
+            ) : (
+              <>
+                Nous avons bien reçu {fmtFiat(order.totalFiatAmount, order.fiatCurrency)}. Le
+                transfert de {fmtCrypto(order.cryptoReceived, symbol)} va être exécuté par notre
+                équipe.
+              </>
+            )}
           </p>
         </div>
       )}
 
-      {/* ===== Transfert crypto ===== */}
-      {(order.status === "CRYPTO_PROCESSING" || order.status === "CRYPTO_BROADCAST" || order.status === "BLOCKCHAIN_CONFIRMING") && (
+      {/* ===== SELL · crédit Mobile Money ===== */}
+      {isSell &&
+        (order.status === "CRYPTO_PROCESSING" ||
+          order.status === "CRYPTO_BROADCAST" ||
+          order.status === "BLOCKCHAIN_CONFIRMING") && (
+          <div className="card border-t-4 border-t-indigo-500 p-5">
+            <h2 className="font-bold text-slate-50">
+              {order.status === "CRYPTO_PROCESSING"
+                ? "Préparation du crédit Mobile Money…"
+                : order.status === "CRYPTO_BROADCAST"
+                  ? "Mobile Money envoyé"
+                  : "Confirmation du crédit en cours"}
+            </h2>
+            {payout ? (
+              <dl className="mt-4 space-y-2.5 text-sm">
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-400">Montant crédité</dt>
+                  <dd className="font-bold text-emerald-300">
+                    {fmtFiat(payout.amountFiat, payout.currency)}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-400">Numéro</dt>
+                  <dd className="font-mono font-bold text-slate-100">
+                    {payout.momoOperator} · {payout.momoNumber}
+                  </dd>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <dt className="text-slate-400">Référence opérateur</dt>
+                  <dd className="flex items-center gap-2">
+                    <span className="font-mono font-bold">{payout.momoReference}</span>
+                    <CopyButton value={payout.momoReference} />
+                  </dd>
+                </div>
+                {payout.sentAt && (
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-slate-400">Envoyé le</dt>
+                    <dd>{fmtDate(payout.sentAt)}</dd>
+                  </div>
+                )}
+              </dl>
+            ) : (
+              <p className="mt-3 flex items-center gap-2 text-sm text-slate-400">
+                <Spinner className="h-4 w-4" /> Un agent prépare le crédit vers votre numéro Mobile
+                Money.
+              </p>
+            )}
+            <p className="mt-4 rounded-xl bg-slate-800/60 p-3 text-xs text-slate-400">
+              Vérifiez la réception sur votre compte Mobile Money. En cas d&apos;écart, ouvrez un
+              litige depuis l&apos;historique.
+            </p>
+          </div>
+        )}
+
+      {/* ===== ACHAT · transfert crypto ===== */}
+      {!isSell &&
+        (order.status === "CRYPTO_PROCESSING" || order.status === "CRYPTO_BROADCAST" || order.status === "BLOCKCHAIN_CONFIRMING") && (
         <div className="card border-t-4 border-t-indigo-500 p-5">
-          <h2 className="font-bold text-navy-900">
+          <h2 className="font-bold text-slate-50">
             {order.status === "CRYPTO_PROCESSING" ? "Transfert en préparation…" : "Cryptomonnaies envoyées"}
           </h2>
           {transfer ? (
             <dl className="mt-4 space-y-2.5 text-sm">
-              <div className="flex justify-between gap-3"><dt className="text-slate-500">Quantité</dt><dd className="font-bold">{fmtCrypto(transfer.quantity, symbol)}</dd></div>
-              <div className="flex justify-between gap-3"><dt className="text-slate-500">Destinataire</dt><dd className="max-w-[60%] truncate font-mono text-xs">{transfer.toAddress}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-slate-400">Quantité</dt><dd className="font-bold">{fmtCrypto(transfer.quantity, symbol)}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-slate-400">Destinataire</dt><dd className="max-w-[60%] truncate font-mono text-xs">{transfer.toAddress}</dd></div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-slate-500">Transaction (TXID)</dt>
+                <dt className="text-slate-400">Transaction (TXID)</dt>
                 <dd className="flex items-center gap-2">
                   <a
                     href={transfer.explorerUrl ?? `https://${detail.network?.explorerBaseUrl ?? ""}${transfer.txid}`}
@@ -606,12 +908,12 @@ export default function OrderDetailPage() {
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-slate-500">Confirmations réseau</dt>
+                <dt className="text-slate-400">Confirmations réseau</dt>
                 <dd className="font-bold">
                   {transfer.confirmations} / {transfer.requiredConfirmations}
                 </dd>
               </div>
-              <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+              <div className="h-2 overflow-hidden rounded-full bg-slate-800">
                 <div
                   className="h-full rounded-full bg-accent-500 transition-all"
                   style={{
@@ -621,7 +923,7 @@ export default function OrderDetailPage() {
               </div>
             </dl>
           ) : (
-            <p className="mt-3 flex items-center gap-2 text-sm text-slate-600">
+            <p className="mt-3 flex items-center gap-2 text-sm text-slate-400">
               <Spinner className="h-4 w-4" /> L&apos;opérateur prépare l&apos;envoi sur le réseau {detail.network?.name}.
             </p>
           )}
@@ -633,26 +935,53 @@ export default function OrderDetailPage() {
         <div className="card border-t-4 border-t-green-500 p-5" id="receipt">
           <div className="text-center">
             <CheckCircle2 size={40} className="mx-auto text-green-500" />
-            <h2 className="mt-3 text-lg font-bold text-navy-900">Transaction terminée ✓</h2>
+            <h2 className="mt-3 text-lg font-bold text-slate-50">Transaction terminée ✓</h2>
           </div>
           <dl className="mx-auto mt-4 max-w-md space-y-2 text-sm">
-            <div className="flex justify-between"><dt className="text-slate-500">Quantité livrée</dt><dd className="font-bold text-green-700">{fmtCrypto(order.cryptoReceived, symbol)}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-slate-500">Adresse</dt><dd className="max-w-[60%] truncate font-mono text-xs">{order.walletAddress}</dd></div>
+            {isSell ? (
+              <>
+                <div className="flex justify-between"><dt className="text-slate-400">Montant reçu</dt><dd className="font-bold text-green-300">{payout ? fmtFiat(payout.amountFiat, payout.currency) : fmtFiat(order.totalFiatAmount, order.fiatCurrency)}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-400">Numéro crédité</dt><dd className="font-mono text-xs font-bold">{payout ? `${payout.momoOperator} · ${payout.momoNumber}` : `${order.payoutMomoOperator} · ${order.payoutMomoNumber}`}</dd></div>
+                {payout && (
+                  <div className="flex justify-between gap-3"><dt className="text-slate-400">Référence opérateur</dt><dd className="font-mono font-bold">{payout.momoReference}</dd></div>
+                )}
+                {order.depositTxid && (
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <dt className="text-slate-400">Dépôt (TXID)</dt>
+                    <dd>
+                      <a href={`https://${detail.network?.explorerBaseUrl ?? ""}${order.depositTxid}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 font-mono text-xs font-bold text-accent-400 hover:underline">
+                        {order.depositTxid.slice(0, 18)}… <ExternalLink size={12} />
+                      </a>
+                    </dd>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="flex justify-between"><dt className="text-slate-400">Quantité livrée</dt><dd className="font-bold text-green-300">{fmtCrypto(order.cryptoReceived, symbol)}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-400">Adresse</dt><dd className="max-w-[60%] truncate font-mono text-xs">{order.walletAddress}</dd></div>
+              </>
+            )}
             {transfer && (
               <>
                 <div className="flex flex-wrap justify-between gap-2">
-                  <dt className="text-slate-500">Hash transaction</dt>
+                  <dt className="text-slate-400">Hash transaction</dt>
                   <dd>
                     <a href={transfer.explorerUrl ?? "#"} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 font-mono text-xs font-bold text-accent-600 hover:underline">
                       {transfer.txid.slice(0, 18)}… <ExternalLink size={12} />
                     </a>
                   </dd>
                 </div>
-                <div className="flex justify-between"><dt className="text-slate-500">Confirmations</dt><dd className="font-bold">{transfer.confirmations} / {transfer.requiredConfirmations}</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-400">Confirmations</dt><dd className="font-bold">{transfer.confirmations} / {transfer.requiredConfirmations}</dd></div>
               </>
             )}
-            <div className="flex justify-between"><dt className="text-slate-500">Montant payé</dt><dd className="font-bold">{fmtFiat(order.totalFiatAmount, order.fiatCurrency)}</dd></div>
-            <div className="flex justify-between"><dt className="text-slate-500">Terminée le</dt><dd>{fmtDate(order.completedAt)}</dd></div>
+            <div className="flex justify-between">
+              <dt className="text-slate-400">{isSell ? "Montant vendu" : "Montant payé"}</dt>
+              <dd className="font-bold">
+                {isSell ? `${order.cryptoAmount} ${symbol}` : fmtFiat(order.totalFiatAmount, order.fiatCurrency)}
+              </dd>
+            </div>
+            <div className="flex justify-between"><dt className="text-slate-400">Terminée le</dt><dd>{fmtDate(order.completedAt)}</dd></div>
           </dl>
           <button onClick={() => window.print()} className="btn-secondary mx-auto mt-5 flex print:hidden">
             <FileText size={16} /> Télécharger le reçu (impression PDF)
@@ -663,11 +992,11 @@ export default function OrderDetailPage() {
       {/* ===== Rejet / litige ===== */}
       {order.status === "REJECTED" && (
         <div className="card border-t-4 border-t-red-500 p-5">
-          <h2 className="font-bold text-red-700">Paiement rejeté</h2>
-          <p className="mt-2 rounded-xl bg-red-50 p-3 text-sm text-red-900">
+          <h2 className="font-bold text-red-300">Paiement rejeté</h2>
+          <p className="mt-2 rounded-xl bg-red-500/15 p-3 text-sm text-red-200">
             <strong>Motif :</strong> {lastHistoryComment ?? "Voir l'historique"}
           </p>
-          <p className="mt-3 text-sm text-slate-600">
+          <p className="mt-3 text-sm text-slate-400">
             Vous pouvez contester cette décision ou demander un remboursement si vos fonds ont bien
             été reçus.
           </p>
@@ -681,8 +1010,8 @@ export default function OrderDetailPage() {
 
       {order.status === "DISPUTED" && (
         <div className="card border-t-4 border-t-rose-500 p-5">
-          <h2 className="font-bold text-rose-800">Litige en cours</h2>
-          <p className="mt-2 text-sm text-slate-600">
+          <h2 className="font-bold text-rose-300">Litige en cours</h2>
+          <p className="mt-2 text-sm text-slate-400">
             {detail.disputes[0]
               ? `Motif : ${detail.disputes[0].reason} — notre équipe examine votre dossier.`
               : lastHistoryComment ?? "Notre équipe examine votre dossier."}
@@ -692,15 +1021,15 @@ export default function OrderDetailPage() {
 
       {order.status === "REFUND_PENDING" && (
         <div className="card border-t-4 border-t-orange-500 p-5">
-          <h2 className="font-bold text-orange-800">Remboursement en cours</h2>
-          <p className="mt-2 text-sm text-slate-600">Votre remboursement est en cours de traitement.</p>
+          <h2 className="font-bold text-orange-300">Remboursement en cours</h2>
+          <p className="mt-2 text-sm text-slate-400">Votre remboursement est en cours de traitement.</p>
         </div>
       )}
 
       {order.status === "REFUNDED" && (
         <div className="card border-t-4 border-t-slate-400 p-5">
-          <h2 className="font-bold text-slate-800">Remboursement effectué</h2>
-          <p className="mt-2 text-sm text-slate-600">
+          <h2 className="font-bold text-slate-200">Remboursement effectué</h2>
+          <p className="mt-2 text-sm text-slate-400">
             {detail.refunds[0]?.momoReference
               ? `Référence Mobile Money : ${detail.refunds[0].momoReference}`
               : "Votre commande a été remboursée."}
@@ -711,7 +1040,7 @@ export default function OrderDetailPage() {
       {/* Formulaire litige */}
       {disputeOpen && (
         <form onSubmit={submitDispute} className="card space-y-3 border-t-4 border-t-rose-500 p-5">
-          <h2 className="font-bold text-navy-900">Ouvrir un litige</h2>
+          <h2 className="font-bold text-slate-50">Ouvrir un litige</h2>
           <div>
             <label className="label" htmlFor="dReason">Motif</label>
             <input
@@ -746,19 +1075,19 @@ export default function OrderDetailPage() {
 
       {/* Historique */}
       <section className="card p-5">
-        <h2 className="font-bold text-navy-900">Historique de la commande</h2>
-        <ol className="mt-4 space-y-4 border-l-2 border-slate-100 pl-4">
+        <h2 className="font-bold text-slate-50">Historique de la commande</h2>
+        <ol className="mt-4 space-y-4 border-l-2 border-slate-800 pl-4">
           {detail.history.map((h, i) => (
             <li key={i} className="relative">
               <span className="absolute -left-[23px] top-1.5 h-3 w-3 rounded-full border-2 border-white bg-accent-500" />
-              <p className="text-sm font-semibold text-navy-900">
+              <p className="text-sm font-semibold text-slate-50">
                 {h.fromStatus ? `${STATUS_LABELS[h.fromStatus as OrderStatus] ?? h.fromStatus} → ` : ""}
                 {STATUS_LABELS[h.toStatus as OrderStatus] ?? h.toStatus}
               </p>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-400">
                 {fmtDate(h.createdAt)} · {h.actorRole === "SYSTEM" ? "Système" : h.actorRole}
               </p>
-              {h.comment && <p className="mt-1 rounded-lg bg-slate-50 p-2 text-xs text-slate-600">{h.comment}</p>}
+              {h.comment && <p className="mt-1 rounded-lg bg-slate-800/60 p-2 text-xs text-slate-400">{h.comment}</p>}
             </li>
           ))}
         </ol>

@@ -94,8 +94,8 @@ export default function AdminDisputesPage() {
       <div className="flex items-center gap-3">
         <Scale size={26} className="text-accent-600" />
         <div>
-          <h1 className="text-2xl font-black text-navy-900">Litiges &amp; remboursements</h1>
-          <p className="text-sm text-slate-500">Procédure documentée, historique complet.</p>
+          <h1 className="text-2xl font-black text-slate-50">Litiges &amp; remboursements</h1>
+          <p className="text-sm text-slate-400">Procédure documentée, historique complet.</p>
         </div>
       </div>
 
@@ -103,15 +103,15 @@ export default function AdminDisputesPage() {
 
       {/* Litiges */}
       <section className="card overflow-hidden">
-        <div className="border-b border-slate-100 px-5 py-3.5 font-bold text-navy-900">
+        <div className="border-b border-slate-800 px-5 py-3.5 font-bold text-slate-50">
           Litiges ouverts
         </div>
         {!disputes ? (
           <LoadingBlock />
         ) : disputes.length === 0 ? (
-          <p className="px-5 py-8 text-center text-sm text-slate-500">Aucun litige ouvert ✓</p>
+          <p className="px-5 py-8 text-center text-sm text-slate-400">Aucun litige ouvert ✓</p>
         ) : (
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-slate-800">
             {disputes.map((d) => (
               <li key={d.id} className="px-5 py-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -127,9 +127,9 @@ export default function AdminDisputesPage() {
                         {d.status}
                       </span>
                     </div>
-                    <p className="mt-1 text-sm font-semibold text-navy-900">{d.reason}</p>
-                    <p className="mt-0.5 text-xs text-slate-600">{d.description}</p>
-                    <p className="mt-1 text-[11px] text-slate-400">
+                    <p className="mt-1 text-sm font-semibold text-slate-50">{d.reason}</p>
+                    <p className="mt-0.5 text-xs text-slate-400">{d.description}</p>
+                    <p className="mt-1 text-[11px] text-slate-500">
                       {d.users.email} · {fmtFiat(d.exchange_orders.total_fiat_amount, d.exchange_orders.fiat_currency)} · {fmtDate(d.created_at)}
                     </p>
                   </div>
@@ -141,14 +141,14 @@ export default function AdminDisputesPage() {
                   </button>
                 </div>
                 {openId === d.id && (
-                  <div className="mt-3 space-y-3 rounded-xl bg-slate-50 p-4">
+                  <div className="mt-3 space-y-3 rounded-xl bg-slate-800/60 p-4">
                     <div className="flex gap-2">
                       <button
                         onClick={() => setOutcome("RESOLVED")}
                         className={`flex-1 rounded-lg border px-3 py-2 text-xs font-bold ${
                           outcome === "RESOLVED"
-                            ? "border-emerald-400 bg-emerald-50 text-emerald-800"
-                            : "border-slate-200 bg-white text-slate-500"
+                            ? "border-emerald-400 bg-emerald-500/15 text-emerald-300"
+                            : "border-slate-700 bg-slate-900 text-slate-400"
                         }`}
                       >
                         Résolu → reprise envoi
@@ -157,8 +157,8 @@ export default function AdminDisputesPage() {
                         onClick={() => setOutcome("REJECTED")}
                         className={`flex-1 rounded-lg border px-3 py-2 text-xs font-bold ${
                           outcome === "REJECTED"
-                            ? "border-red-400 bg-red-50 text-red-800"
-                            : "border-slate-200 bg-white text-slate-500"
+                            ? "border-red-400 bg-red-500/15 text-red-300"
+                            : "border-slate-700 bg-slate-900 text-slate-400"
                         }`}
                       >
                         Rejeté → remboursement
@@ -188,22 +188,22 @@ export default function AdminDisputesPage() {
 
       {/* Remboursements */}
       <section className="card overflow-hidden">
-        <div className="border-b border-slate-100 px-5 py-3.5 font-bold text-navy-900">
+        <div className="border-b border-slate-800 px-5 py-3.5 font-bold text-slate-50">
           Remboursements
         </div>
         {!refunds ? (
           <LoadingBlock />
         ) : refunds.length === 0 ? (
-          <p className="px-5 py-8 text-center text-sm text-slate-500">Aucun remboursement.</p>
+          <p className="px-5 py-8 text-center text-sm text-slate-400">Aucun remboursement.</p>
         ) : (
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-slate-800">
             {refunds.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
                 <div>
-                  <p className="text-sm font-bold text-navy-900">
+                  <p className="text-sm font-bold text-slate-50">
                     {r.reference} · {fmtFiat(r.amount, r.currency)}
                   </p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-400">
                     {r.reason} · {fmtDate(r.createdAt)}
                     {r.momoReference ? ` · réf. ${r.momoReference}` : ""}
                   </p>
@@ -215,7 +215,7 @@ export default function AdminDisputesPage() {
                         ? "text-emerald-600"
                         : r.status === "PENDING"
                           ? "text-orange-600"
-                          : "text-slate-500"
+                          : "text-slate-400"
                     }`}
                   >
                     {r.status}

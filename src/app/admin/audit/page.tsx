@@ -49,8 +49,8 @@ export default function AdminAuditPage() {
         <div className="flex items-center gap-3">
           <ScrollText size={26} className="text-accent-600" />
           <div>
-            <h1 className="text-2xl font-black text-navy-900">Journal d&apos;audit</h1>
-            <p className="text-sm text-slate-500">{total} entrée(s) · actions sensibles tracées</p>
+            <h1 className="text-2xl font-black text-slate-50">Journal d&apos;audit</h1>
+            <p className="text-sm text-slate-400">{total} entrée(s) · actions sensibles tracées</p>
           </div>
         </div>
         <form
@@ -61,7 +61,7 @@ export default function AdminAuditPage() {
           }}
           className="relative"
         >
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             className="input pl-9"
             placeholder="action, entité, rôle…"
@@ -77,32 +77,32 @@ export default function AdminAuditPage() {
         <LoadingBlock />
       ) : (
         <div className="card overflow-hidden">
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-slate-800">
             {rows.map((a) => (
               <li key={a.id}>
                 <button
                   onClick={() => setExpanded(expanded === a.id ? null : a.id)}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50"
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-800/60"
                 >
                   <span
                     className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
                       a.action.includes("failed") || a.action.includes("blocked")
-                        ? "bg-red-100 text-red-700"
+                        ? "bg-red-100 text-red-300"
                         : a.action.includes("confirm") || a.action.includes("completed")
-                          ? "bg-emerald-100 text-emerald-700"
-                          : "bg-slate-100 text-slate-600"
+                          ? "bg-emerald-100 text-emerald-300"
+                          : "bg-slate-800 text-slate-400"
                     }`}
                   >
                     {a.action}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-xs text-slate-600">
+                  <span className="min-w-0 flex-1 truncate text-xs text-slate-400">
                     {a.entityType ?? "—"}
                     {a.entityId ? ` · ${a.entityId.slice(0, 12)}…` : ""}
                   </span>
-                  <span className="shrink-0 text-[11px] text-slate-400">
+                  <span className="shrink-0 text-[11px] text-slate-500">
                     {a.actorRole ?? "ANONYMOUS"} {a.ip ? `· ${a.ip}` : ""}
                   </span>
-                  <span className="hidden shrink-0 text-[11px] text-slate-400 md:block">
+                  <span className="hidden shrink-0 text-[11px] text-slate-500 md:block">
                     {fmtDate(a.createdAt)}
                   </span>
                 </button>
@@ -114,11 +114,11 @@ export default function AdminAuditPage() {
               </li>
             ))}
             {rows.length === 0 && (
-              <li className="px-4 py-10 text-center text-sm text-slate-500">Aucune entrée.</li>
+              <li className="px-4 py-10 text-center text-sm text-slate-400">Aucune entrée.</li>
             )}
           </ul>
-          <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-sm">
-            <span className="text-slate-500">Page {page} / {pages}</span>
+          <div className="flex items-center justify-between border-t border-slate-800 px-4 py-3 text-sm">
+            <span className="text-slate-400">Page {page} / {pages}</span>
             <div className="flex gap-2">
               <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="btn-secondary px-3 py-1.5 text-xs">
                 <ChevronLeft size={14} />

@@ -80,6 +80,47 @@ export interface ExchangeOrderRow {
   received_at: string | null;
   completed_at: string | null;
   locked_at: string | null;
+  /** VENTE : numéro Mobile Money du client à créditer */
+  payout_momo_number: string | null;
+  /** VENTE : opérateur de réception (MTN, AIRTEL…) */
+  payout_momo_operator: string | null;
+  /** VENTE : TXID du dépôt crypto (déclaré/vérifié) */
+  deposit_txid: string | null;
+  /** VENTE : montant crypto réellement reçu (saisie admin) */
+  deposit_amount: string | null;
+  /** VENTE : fin de garantie du taux */
+  rate_expires_at: string | null;
+  /** Snapshot jsonb : crypto_symbol, network_code, fee_percentage, demo… */
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Adresse de dépôt de la plateforme (par réseau) — flux VENTE. */
+export interface DepositAddressRow {
+  id: string;
+  network_id: string;
+  address: string;
+  label: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Crédit Mobile Money effectué (flux VENTE) — preuve d'envoi réel. */
+export interface FiatPayoutRow {
+  id: string;
+  order_id: string;
+  amount_fiat: string;
+  currency: string;
+  momo_number: string;
+  momo_operator: string;
+  momo_reference: string;
+  status: "PENDING" | "BROADCAST" | "CONFIRMED" | "FAILED";
+  sent_by: string | null;
+  sent_at: string | null;
+  confirmed_at: string | null;
+  failure_reason: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -36,8 +36,8 @@ function LoginForm() {
 
   return (
     <div className="card p-7">
-      <h1 className="text-2xl font-black text-navy-900">Connexion</h1>
-      <p className="mt-1 text-sm text-slate-500">Accédez à votre espace MG-Exchange.</p>
+      <h1 className="text-2xl font-black text-slate-50">Connexion</h1>
+      <p className="mt-1 text-sm text-slate-400">Accédez à votre espace MG-Exchange.</p>
 
       {error && (
         <div className="mt-4">
@@ -82,7 +82,7 @@ function LoginForm() {
         <Link href="/reset-password" className="text-accent-600 hover:underline">
           Mot de passe oublié ?
         </Link>
-        <Link href="/register" className="font-medium text-navy-800 hover:underline">
+        <Link href="/register" className="font-medium text-slate-100 hover:underline">
           Créer un compte
         </Link>
       </div>

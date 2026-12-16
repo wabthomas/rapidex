@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeQuote, assertFiatBounds, assertCryptoBounds, parseDec, cmpDec, formatDec, roundDec } from "@/lib/domain/money";
+import { computeQuote, computeSellQuote, assertFiatBounds, assertCryptoBounds, parseDec, cmpDec, formatDec, roundDec } from "@/lib/domain/money";
 
 /**
  * Tests des opérations financières : exactitude décimale,
@@ -97,3 +97,65 @@ describe("bornes de commande", () => {
     expect(() => assertCryptoBounds("1", "0.0001", "10")).not.toThrow();
   });
 });
+
+describe("devis de vente (SELL)", () => {
+  it("payout = brut − frais (1,5 % de 135 500)", () => {
+    const q = computeSellQuote(
+      { cryptoAmount: "100", rate: "1355", feePercentage: "1.5", fixedFee: "0", minFeeFloor: "500" },
+      "RWF",
+    );
+    expect(q.grossFiat).toBe("135500.00");
+    expect(q.feeFiat).toBe("2032.50");
+    expect(q.payoutFiat).toBe("133467.50"); // 135 500 − 2 032,50
+    expect(q.totalFiat).toBe("137532.50"); // invariant BUY conservé : brut + frais
+  });
+
+  it("payout strictement positif avec plancher de frais", () => {
+    const q = computeSellQuote(
+      { cryptoAmount: "1", rate: "1355", feePercentage: "1.5", fixedFee: "0", minFeeFloor: "500" },
+      "RWF",
+    );
+    expect(q.grossFiat).toBe("1355.00");
+    expect(q.feeFiat).toBe("500.00");
+    expect(q.payoutFiat).toBe("855.00");
+  });
+
+  it("frais ≥ brut → erreur (aucun payout nul ou négatif)", () => {
+    // brut 400 < plancher 500
+    expect(() =>
+      computeSellQuote(
+        { cryptoAmount: "1", rate: "400", feePercentage: "1.5", fixedFee: "0", minFeeFloor: "500" },
+        "RWF",
+      ),
+    ).toThrow(/trop faible/);
+    // brut 500 = plancher 500 → payout 0 refusé
+    expect(() =>
+      computeSellQuote(
+        { cryptoAmount: "1", rate: "500", feePercentage: "1.5", fixedFee: "0", minFeeFloor: "500" },
+        "RWF",
+      ),
+    ).toThrow(/trop faible/);
+  });
+
+  it("invariant : payout + frais = brut (quel que soit le montant)", () => {
+    for (const [amount, rate] of [
+      ["0.5", "1355"],
+      ["12.345678", "1355"],
+      ["1000", "1"],
+    ] as const) {
+      const q = computeSellQuote(
+        { cryptoAmount: amount, rate, feePercentage: "1.5", fixedFee: "100", minFeeFloor: "500" },
+        "RWF",
+      );
+      const sum = addForTest(q.payoutFiat, q.feeFiat);
+      expect(cmpDec(parseDec(sum), parseDec(q.grossFiat))).toBe(0);
+    }
+  });
+});
+
+/** Petit helper d'addition décimale pour l'invariant ci-dessus. */
+function addForTest(a: string, b: string): string {
+  const x = parseDec(a);
+  const y = parseDec(b);
+  return formatDec({ v: x.v + y.v, scale: Math.max(x.scale, y.scale) }, Math.max(x.scale, y.scale));
+}

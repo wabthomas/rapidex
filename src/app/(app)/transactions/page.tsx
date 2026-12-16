@@ -45,8 +45,8 @@ export default function TransactionsPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-black text-navy-900">Historique des transactions</h1>
-        <p className="text-sm text-slate-500">Toutes vos commandes et leur état d&apos;avancement.</p>
+        <h1 className="text-2xl font-black text-slate-50">Historique des transactions</h1>
+        <p className="text-sm text-slate-400">Toutes vos commandes et leur état d&apos;avancement.</p>
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -57,7 +57,7 @@ export default function TransactionsPage() {
             className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
               filter === f.id
                 ? "bg-navy-800 text-white"
-                : "border border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                : "border border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-600"
             }`}
           >
             {f.label}
@@ -69,32 +69,32 @@ export default function TransactionsPage() {
         <LoadingBlock />
       ) : rows.length === 0 ? (
         <div className="card px-5 py-12 text-center">
-          <p className="text-sm text-slate-500">Aucune transaction dans cette catégorie.</p>
+          <p className="text-sm text-slate-400">Aucune transaction dans cette catégorie.</p>
           <Link href="/buy" className="btn-primary mt-4 inline-flex">
             Créer une commande
           </Link>
         </div>
       ) : (
         <div className="card overflow-hidden">
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-slate-800">
             {rows.map((o) => (
               <li key={o.reference}>
                 <Link
                   href={`/orders/${o.reference}`}
-                  className="flex items-center justify-between gap-3 px-5 py-4 hover:bg-slate-50"
+                  className="flex items-center justify-between gap-3 px-5 py-4 hover:bg-slate-800/60"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-navy-900">{o.reference}</p>
-                    <p className="text-xs text-slate-500">
+                    <p className="truncate text-sm font-bold text-slate-50">{o.reference}</p>
+                    <p className="text-xs text-slate-400">
                       {fmtCrypto(o.crypto_amount, o.crypto_symbol)} · réseau {o.network_code}
                     </p>
-                    <p className="text-xs font-medium text-slate-700">
+                    <p className="text-xs font-medium text-slate-300">
                       {fmtFiat(o.total_fiat_amount, o.fiat_currency)}
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1.5">
                     <StatusBadge status={o.status} />
-                    <span className="text-[11px] text-slate-400">{fmtDate(o.created_at)}</span>
+                    <span className="text-[11px] text-slate-500">{fmtDate(o.created_at)}</span>
                   </div>
                 </Link>
               </li>

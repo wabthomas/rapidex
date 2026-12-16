@@ -39,6 +39,13 @@ export async function GET(req: Request, ctx: { params: Promise<{ reference: stri
         createdAt: detail.order.created_at,
         receivedAt: detail.order.received_at,
         completedAt: detail.order.completed_at,
+        side: detail.order.side,
+        // VENTE
+        payoutMomoNumber: detail.order.payout_momo_number,
+        payoutMomoOperator: detail.order.payout_momo_operator,
+        depositTxid: detail.order.deposit_txid,
+        depositAmount: detail.order.deposit_amount,
+        rateExpiresAt: detail.order.rate_expires_at,
       },
       crypto: detail.crypto && { symbol: detail.crypto.symbol, name: detail.crypto.name },
       network: detail.network && {
@@ -103,6 +110,29 @@ export async function GET(req: Request, ctx: { params: Promise<{ reference: stri
       })),
       disputes: detail.disputes,
       refunds: detail.refunds,
+      payouts: (detail.payouts ?? []).map(
+        (p: {
+          id: string;
+          amount_fiat: string;
+          currency: string;
+          momo_number: string;
+          momo_operator: string;
+          momo_reference: string;
+          status: string;
+          sent_at: string | null;
+          confirmed_at: string | null;
+        }) => ({
+          id: p.id,
+          amountFiat: p.amount_fiat,
+          currency: p.currency,
+          momoNumber: p.momo_number,
+          momoOperator: p.momo_operator,
+          momoReference: p.momo_reference,
+          status: p.status,
+          sentAt: p.sent_at,
+          confirmedAt: p.confirmed_at,
+        }),
+      ),
     };
   });
 }

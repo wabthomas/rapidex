@@ -87,8 +87,8 @@ export default function AdminOrdersPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black text-navy-900">Gestion des commandes</h1>
-          <p className="text-sm text-slate-500">{total} commande(s)</p>
+          <h1 className="text-2xl font-black text-slate-50">Gestion des commandes</h1>
+          <p className="text-sm text-slate-400">{total} commande(s)</p>
         </div>
         <button onClick={exportCsv} disabled={exporting} className="btn-secondary text-xs">
           {exporting ? <Spinner className="h-4 w-4" /> : <Download size={14} />} Export CSV
@@ -106,7 +106,7 @@ export default function AdminOrdersPage() {
           }}
           className="relative flex-1"
         >
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             className="input pl-9"
             placeholder="Rechercher par référence, wallet ou email…"
@@ -123,7 +123,7 @@ export default function AdminOrdersPage() {
                 setPage(1);
               }}
               className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                status === s.id ? "bg-navy-800 text-white" : "border border-slate-200 bg-white text-slate-600"
+                status === s.id ? "bg-navy-800 text-white" : "border border-slate-700 bg-slate-900 text-slate-400"
               }`}
             >
               {s.label}
@@ -138,7 +138,7 @@ export default function AdminOrdersPage() {
         <div className="card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+              <thead className="bg-slate-800/60 text-xs uppercase tracking-wide text-slate-400">
                 <tr>
                   <th className="px-4 py-3">Référence</th>
                   <th className="px-4 py-3">Client</th>
@@ -150,34 +150,34 @@ export default function AdminOrdersPage() {
                   <th className="px-4 py-3">Admin</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-800">
                 {rows.map((r) => (
-                  <tr key={r.reference} className="hover:bg-slate-50">
+                  <tr key={r.reference} className="hover:bg-slate-800/60">
                     <td className="px-4 py-3">
                       <Link href={`/admin/orders/${r.reference}`} className="font-mono text-xs font-bold text-accent-600 hover:underline">
                         {r.reference}
                       </Link>
                     </td>
-                    <td className="max-w-[180px] truncate px-4 py-3 text-slate-600">
+                    <td className="max-w-[180px] truncate px-4 py-3 text-slate-400">
                       {r.userName ?? r.userEmail}
                     </td>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-3 text-slate-400">
                       {r.cryptoSymbol}
-                      <span className="block text-[10px] text-slate-400">{r.networkCode}</span>
+                      <span className="block text-[10px] text-slate-500">{r.networkCode}</span>
                     </td>
                     <td className="px-4 py-3">
                       <span className="font-semibold">{fmtFiat(r.totalFiat, r.currency)}</span>
-                      <span className="block text-[10px] text-slate-400">{fmtCrypto(r.cryptoAmount)}</span>
+                      <span className="block text-[10px] text-slate-500">{fmtCrypto(r.cryptoAmount)}</span>
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-500">MTN/Airtel*</td>
-                    <td className="px-4 py-3 text-xs text-slate-500">{fmtDate(r.createdAt)}</td>
+                    <td className="px-4 py-3 text-xs text-slate-400">MTN/Airtel*</td>
+                    <td className="px-4 py-3 text-xs text-slate-400">{fmtDate(r.createdAt)}</td>
                     <td className="px-4 py-3"><StatusBadge status={r.status} /></td>
-                    <td className="px-4 py-3 text-xs text-slate-400">—</td>
+                    <td className="px-4 py-3 text-xs text-slate-500">—</td>
                   </tr>
                 ))}
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                    <td colSpan={8} className="px-4 py-10 text-center text-slate-400">
                       Aucune commande trouvée.
                     </td>
                   </tr>
@@ -185,8 +185,8 @@ export default function AdminOrdersPage() {
               </tbody>
             </table>
           </div>
-          <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-sm">
-            <span className="text-slate-500">
+          <div className="flex items-center justify-between border-t border-slate-800 px-4 py-3 text-sm">
+            <span className="text-slate-400">
               Page {page} / {pages} · {total} résultats
             </span>
             <div className="flex gap-2">

@@ -180,3 +180,151 @@ select
   (select count(*) from admin_users)                                                   as admins,
   (select count(*) from exchange_orders where metadata ->> 'demo' is not null)         as demo_orders,
   (select count(*) from identity_verifications where status = 'PENDING')              as pending_kyc;
+
+-- ============================================================================
+-- v2 — VENTE (crypto → Mobile Money) : adresses de dépôt, marchés, ventes démo
+-- ============================================================================
+
+-- ----------7) Adresses de dépôt plateforme (une active par réseau) ----------
+-- Adresses valides au format réseau (générées et vérifiées avec le validateur
+-- du domaine), clairement fictives pour la démonstration.
+insert into deposit_addresses (network_id, address, label, is_active)
+select n.id, v.addr, 'Hot wallet démo (fictif)', true
+from blockchain_networks n
+join (values
+  ('BTC',     '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa'),
+  ('ETH',     '0xe8e7ee37e95301bcff79a2291de2c0a436a346eb'),
+  ('BSC',     '0x59f4066169a4b9401ba6a2f5b1258c85e03507fc'),
+  ('TRON',    'TNMjRUNhQFjnc4HwsHqBwoWPfH6LqHostc'),
+  ('POLYGON', '0xed197c1819d5a9294f66e20369c4be5c25a9449b'),
+  ('SOL',     'EjTjWXzTo16qgTAuCzbitPAspc91QBNu5f4imL72MaN3')
+) as v(code, addr) on v.code = n.code
+where not exists (
+  select 1
+  from deposit_addresses d
+  join blockchain_networks n2 on n2.id = d.network_id
+  where n2.code = v.code and d.is_active
+);
+
+-- ----------8) Historique de taux pour la variation 24 h (source : admin) ----------
+-- Recule le témoin à25 h si besoin, clôture l'actif à1 h, puis publie un
+-- nouveau taux actif légèrement varié : la variation 24 h affichée sur
+-- l'écran Marchés est calculée sur cet historique réel (jamais aléatoire).
+with closed as (
+  update exchange_rates er
+  set
+    effective_from = case
+      when not exists (
+        select 1 from exchange_rates b
+        where b.crypto_id = er.crypto_id
+          and b.quote_currency = 'RWF'
+          and b.effective_from <= now() - interval '24 hours'
+      ) then now() - interval '25 hours'
+      else er.effective_from
+    end,
+    effective_to = now() - interval '1 hour'
+  where er.quote_currency = 'RWF'
+    and er.effective_to is null
+    -- idempotence : ne pas re-clôturer si un taux varié a déjà été publié
+    and not exists (
+      select 1 from exchange_rates x
+      where x.crypto_id = er.crypto_id
+        and x.quote_currency = 'RWF'
+        and x.source = 'DEMO_FICTIONAL_V2'
+        and x.effective_from > now() - interval '23 hours'
+    )
+  returning er.crypto_id, er.rate
+)
+insert into exchange_rates (crypto_id, quote_currency, rate, source, effective_from)
+select c.crypto_id, 'RWF', round(c.rate * (1 + p.pct), 6), 'DEMO_FICTIONAL_V2',
+       now() - interval '1 hour'
+from closed c
+join cryptocurrencies cy on cy.id = c.crypto_id
+join (values
+  ('BTC',  0.021),
+  ('ETH', -0.014),
+  ('USDT', 0.003),
+  ('USDC', 0.002),
+  ('SOL',  0.047),
+  ('TRX', -0.028)
+) as p(sym, pct) on p.sym = cy.symbol;
+
+-- ----------9) Vente D : dépôt déclaré, en vérification (file admin) ----------
+insert into exchange_orders
+  (user_id, side, crypto_id, network_id, crypto_amount, crypto_received,
+   wallet_address, wallet_address_confirmed, fiat_currency, rate, fee_amount,
+   total_fiat_amount, payout_momo_number, payout_momo_operator,
+   deposit_txid, rate_expires_at, status, payment_deadline,
+   created_at, metadata)
+select u.id, 'SELL', cy.id, n.id, 250, 250,
+       da.address, true, 'RWF', 1355, 5081.25,
+       333668.75, '0781234567', 'MTN',
+       'demoselltxid0000000000000000000000000000000000000000000000000001',
+       now() + interval '10 minutes', 'PAYMENT_UNDER_REVIEW', null,
+       now() - interval '30 minutes',
+       jsonb_build_object('demo', 'D', 'note', 'Donnée de démonstration — fictive')
+from auth.users u
+join cryptocurrencies cy on cy.symbol = 'USDT'
+join blockchain_networks n on n.code = 'TRON'
+join deposit_addresses da on da.network_id = n.id and da.is_active
+where lower(u.email) = 'client@demo.mg-exchange.local'
+  and not exists (select 1 from exchange_orders o where o.metadata ->> 'demo' = 'D');
+
+insert into order_status_histories (order_id, from_status, to_status, actor_role, comment, created_at)
+select o.id, null, o.status, 'SYSTEM',
+       'Données de démonstration — vente fictive en cours de vérification',
+       o.created_at
+from exchange_orders o
+where o.metadata ->> 'demo' = 'D'
+  and not exists (select 1 from order_status_histories h where h.order_id = o.id);
+
+-- ----------10) Vente E : dépôt confirmé, crédit à préparer (file payouts) ----------
+insert into exchange_orders
+  (user_id, side, crypto_id, network_id, crypto_amount, crypto_received,
+   wallet_address, wallet_address_confirmed, fiat_currency, rate, fee_amount,
+   total_fiat_amount, payout_momo_number, payout_momo_operator,
+   deposit_txid, deposit_amount, status,
+   created_at, received_at, metadata)
+select u.id, 'SELL', cy.id, n.id, 0.01, 0.01,
+       da.address, true, 'RWF', 135000000, 20250.00,
+       1329750.00, '0723456789', 'AIRTEL',
+       'demoselltxid0000000000000000000000000000000000000000000000000002',
+       0.01, 'PAYMENT_RECEIVED',
+       now() - interval '3 hours', now() - interval '20 minutes',
+       jsonb_build_object('demo', 'E', 'note', 'Donnée de démonstration — fictive')
+from auth.users u
+join cryptocurrencies cy on cy.symbol = 'BTC'
+join blockchain_networks n on n.code = 'BTC'
+join deposit_addresses da on da.network_id = n.id and da.is_active
+where lower(u.email) = 'client@demo.mg-exchange.local'
+  and not exists (select 1 from exchange_orders o where o.metadata ->> 'demo' = 'E');
+
+insert into order_status_histories (order_id, from_status, to_status, actor_role, comment, created_at)
+select o.id, null, o.status, 'SYSTEM',
+       'Données de démonstration — dépôt confirmé, crédit Mobile Money à préparer',
+       o.created_at
+from exchange_orders o
+where o.metadata ->> 'demo' = 'E'
+  and not exists (select 1 from order_status_histories h where h.order_id = o.id);
+
+-- Vérification financière fictive pour E (aucune preuve réelle, metadata.demo)
+insert into payment_verifications
+  (order_id, submission_id, admin_id, level, decision, justification,
+   amount_received, verified_reference, created_at)
+select o.id, null, a.id, 'FINANCIAL', 'CONFIRMED',
+       'Démonstration : dépôt vérifié sur explorer fictif (aucun fonds réel)',
+       o.total_fiat_amount + o.fee_amount,
+       o.deposit_txid,
+       now() - interval '18 minutes'
+from exchange_orders o
+join admin_users a on a.full_name = 'Admin Démo MG-Exchange'
+where o.metadata ->> 'demo' = 'E'
+  and not exists (select 1 from payment_verifications v where v.order_id = o.id);
+
+-- Vérification finale v2
+select
+  (select count(*) from deposit_addresses where is_active)                 as deposit_addresses,
+  (select count(*) from exchange_orders where side = 'SELL')               as sell_orders,
+  (select count(*) from exchange_rates where effective_from <= now() - interval '24 hours') as rates_older_24h,
+  (select count(*) from payment_verifications v join exchange_orders o on o.id = v.order_id
+     where o.metadata ->> 'demo' = 'E')                                    as sell_verifications;

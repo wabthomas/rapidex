@@ -50,6 +50,9 @@ export async function submitPayment(input: SubmissionInput): Promise<{ submissio
   const order = await getOrderOrFail(input.reference);
   if (order.user_id !== actor.id) throw forbidden();
 
+  if (order.side === "SELL") {
+    throw badRequest("Commande VENTE : déclarez le dépôt crypto avec le formulaire de dépôt");
+  }
   if (order.status !== "PAYMENT_PENDING" && order.status !== "PAYMENT_SUBMITTED") {
     throw conflict(
       "INVALID_STATE",
@@ -171,4 +174,83 @@ export async function submitPayment(input: SubmissionInput): Promise<{ submissio
   });
 
   return { submissionId: sub.id };
+}
+
+/**
+ * Déclaration de dépôt crypto (VENTE) :
+ *  - le TXID est optionnel (l'admin vérifie sur l'explorer de toute façon)
+ *  - si fourni : validé (8-128) et stocké — l'index unique de base interdit
+ *    qu'un même TXID serve à deux commandes
+ *  - PAYMENT_PENDING → PAYMENT_SUBMITTED
+ */
+export async function submitSellDeposit(params: {
+  actor: Actor;
+  reference: string;
+  txid?: string | null;
+}): Promise<void> {
+  const { actor } = params;
+  const supabase = createAdminClient();
+
+  const order = await getOrderOrFail(params.reference);
+  if (order.user_id !== actor.id) throw forbidden();
+  if (order.side !== "SELL") {
+    throw badRequest("Cette commande n'est pas une vente");
+  }
+  if (order.status !== "PAYMENT_PENDING" && order.status !== "PAYMENT_SUBMITTED") {
+    throw conflict(
+      "INVALID_STATE",
+      `Déclaration de dépôt impossible pour une commande au statut ${order.status}`,
+    );
+  }
+
+  const txid = params.txid?.trim() ?? "";
+  if (txid) {
+    if (txid.length < 8 || txid.length > 128) {
+      throw badRequest("TXID invalide (8 à 128 caractères)");
+    }
+    const { error: txErr } = await supabase
+      .from("exchange_orders")
+      .update({ deposit_txid: txid })
+      .eq("id", order.id)
+      .is("deposit_txid", null);
+    if (txErr) {
+      if (txErr.code === "23505") {
+        await logAudit({
+          actorId: actor.id,
+          actorRole: actor.role,
+          action: "sell.deposit_txid_duplicate_blocked",
+          entityType: "exchange_orders",
+          entityId: order.id,
+          data: { reference: order.reference, txid },
+        });
+        throw conflict(
+          "PAYMENT_ALREADY_USED",
+          "Ce TXID est déjà associé à une autre commande",
+        );
+      }
+      throw fromPostgresError(txErr) ?? badRequest("Enregistrement du TXID impossible");
+    }
+  }
+
+  if (order.status === "PAYMENT_PENDING") {
+    await transitionOrder({ order, to: "PAYMENT_SUBMITTED", actor, comment: null });
+  }
+
+  await logAudit({
+    actorId: actor.id,
+    actorRole: actor.role,
+    action: "sell.deposit_declared",
+    entityType: "exchange_orders",
+    entityId: order.id,
+    data: { reference: order.reference, txid: txid || null },
+  });
+
+  await notifyUser({
+    userId: actor.id,
+    type: "payment.submitted",
+    title: "Dépôt déclaré",
+    body: `Votre dépôt pour la vente ${order.reference} est en attente de vérification par notre équipe.`,
+    data: { reference: order.reference },
+    withEmail: true,
+  });
 }

@@ -53,14 +53,14 @@ export default function VerificationQueuePage() {
         <div className="flex items-center gap-3">
           <ShieldCheck size={26} className="text-accent-600" />
           <div>
-            <h1 className="text-2xl font-black text-navy-900">Centre de vérification</h1>
-            <p className="text-sm text-slate-500">
+            <h1 className="text-2xl font-black text-slate-50">Centre de vérification</h1>
+            <p className="text-sm text-slate-400">
               {items.length} justificatif(s) en attente · contrôle documentaire puis financier
             </p>
           </div>
         </div>
         <div className="relative">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             className="input pl-9"
             placeholder="Rechercher réf. ou client…"
@@ -77,14 +77,14 @@ export default function VerificationQueuePage() {
       </Alert>
 
       {filtered.length === 0 ? (
-        <div className="card px-5 py-12 text-center text-sm text-slate-500">
+        <div className="card px-5 py-12 text-center text-sm text-slate-400">
           Aucun dossier en attente — la file est vide ✓
         </div>
       ) : (
         <div className="card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+              <thead className="bg-slate-800/60 text-xs uppercase tracking-wide text-slate-400">
                 <tr>
                   <th className="px-5 py-3">Référence</th>
                   <th className="px-5 py-3">Client</th>
@@ -95,20 +95,20 @@ export default function VerificationQueuePage() {
                   <th className="px-5 py-3" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-800">
                 {filtered.map((i) => (
-                  <tr key={i.reference} className="hover:bg-slate-50">
-                    <td className="px-5 py-3 font-mono font-bold text-navy-900">{i.reference}</td>
+                  <tr key={i.reference} className="hover:bg-slate-800/60">
+                    <td className="px-5 py-3 font-mono font-bold text-slate-50">{i.reference}</td>
                     <td className="px-5 py-3">
-                      <p className="text-slate-700">{i.name ?? i.email}</p>
-                      <p className="text-xs text-slate-400">{i.email}</p>
+                      <p className="text-slate-300">{i.name ?? i.email}</p>
+                      <p className="text-xs text-slate-500">{i.email}</p>
                     </td>
                     <td className="px-5 py-3 font-semibold">{fmtFiat(i.total, i.currency)}</td>
-                    <td className="px-5 py-3 text-slate-600">
-                      {i.symbol} <span className="text-xs text-slate-400">/ {i.network}</span>
+                    <td className="px-5 py-3 text-slate-400">
+                      {i.symbol} <span className="text-xs text-slate-500">/ {i.network}</span>
                     </td>
                     <td className="px-5 py-3"><StatusBadge status={i.status} /></td>
-                    <td className="px-5 py-3 text-xs text-slate-500">{fmtDate(i.createdAt)}</td>
+                    <td className="px-5 py-3 text-xs text-slate-400">{fmtDate(i.createdAt)}</td>
                     <td className="px-5 py-3 text-right">
                       <Link href={`/admin/orders/${i.reference}`} className="btn-accent px-3 py-1.5 text-xs">
                         Examiner
