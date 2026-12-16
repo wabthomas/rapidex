@@ -49,6 +49,22 @@ const MORE = [
   { href: "/support", key: "more.support" },
 ];
 
+/** Clé de traduction du titre affiché dans la topbar selon la route. */
+function pageTitleKey(pathname: string): string {
+  if (pathname === "/buy" || pathname.startsWith("/buy/")) return "title.trade";
+  if (pathname.startsWith("/orders/")) return "title.order";
+  if (pathname.startsWith("/settings")) return "shell.settings";
+  if (pathname.startsWith("/dashboard")) return "nav.dashboard";
+  if (pathname.startsWith("/markets")) return "nav.markets";
+  if (pathname.startsWith("/transactions")) return "nav.transactions";
+  if (pathname.startsWith("/portfolio")) return "nav.assets";
+  if (pathname.startsWith("/profile")) return "nav.profile";
+  if (pathname.startsWith("/notifications")) return "more.notifications";
+  if (pathname.startsWith("/kyc")) return "title.kyc";
+  if (pathname.startsWith("/support")) return "title.support";
+  return "shell.client";
+}
+
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -59,6 +75,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [resolvedTheme, setResolvedTheme] = useState<"dark" | "light">("dark");
 
   const t = (key: string) => translate(lang, key);
+  const pageTitle = translate(lang, pageTitleKey(pathname));
 
   const loadMe = useCallback(() => {
     api
@@ -101,6 +118,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       /* ignore */
     }
   }, [lang]);
+
+  useEffect(() => {
+    document.title = `${pageTitle} · MG-Exchange`;
+  }, [pageTitle]);
 
   useEffect(() => {
     try {
@@ -224,32 +245,32 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <div className="md:pl-60">
         {/* Topbar */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-700 bg-slate-900/95 px-4 backdrop-blur md:h-16">
-          <div className="md:hidden">
-            <Logo />
-          </div>
-          <p className="hidden text-sm font-semibold text-slate-50 md:block">
-            {me?.user.full_name ?? t("shell.client")}
-          </p>
-          <div className="flex items-center gap-2">
-            <Link
-              href="/notifications"
-              className="relative rounded-lg p-2 text-slate-400 hover:bg-slate-800"
-              aria-label={t("more.notifications")}
-            >
-              <Bell size={18} />
-              {unread > 0 && (
-                <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-orange-500/150" />
-              )}
-            </Link>
-            <Link
-              href="/settings"
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-navy-800 text-xs font-bold text-accent-400"
-              aria-label={t("settings.title")}
-              title={t("settings.title")}
-            >
+          <Link
+            href="/settings"
+            className="flex min-w-0 items-center gap-2"
+            aria-label={t("settings.title")}
+            title={t("settings.title")}
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-navy-800 text-xs font-bold text-accent-400">
               {(me?.user.full_name ?? "U").slice(0, 1).toUpperCase()}
-            </Link>
-          </div>
+            </span>
+            <span className="hidden max-w-[180px] truncate text-sm font-semibold text-slate-50 md:block">
+              {me?.user.full_name ?? t("shell.client")}
+            </span>
+          </Link>
+          <p className="pointer-events-none absolute left-1/2 top-1/2 max-w-[55%] -translate-x-1/2 -translate-y-1/2 truncate text-center text-base font-bold text-slate-50">
+            {pageTitle}
+          </p>
+          <Link
+            href="/notifications"
+            className="relative rounded-lg p-2 text-slate-400 hover:bg-slate-800"
+            aria-label={t("more.notifications")}
+          >
+            <Bell size={18} />
+            {unread > 0 && (
+              <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-orange-500/150" />
+            )}
+          </Link>
         </header>
 
         <main className="mx-auto max-w-5xl px-4 pb-24 pt-6 md:pb-10">{children}</main>

@@ -195,3 +195,30 @@ body {
 .label {
   @apply mb-1.5 block text-sm font-medium text-slate-300;
 }
+
+/* Flash de prix sur les marchés (mise à jour temps réel) */
+@keyframes mgx-flash-up {
+  0% {
+    background-color: rgb(16 185 129 / 0.35);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes mgx-flash-down {
+  0% {
+    background-color: rgb(244 63 94 / 0.35);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.flash-up {
+  animation: mgx-flash-up 0.7s ease-out;
+}
+
+.flash-down {
+  animation: mgx-flash-down 0.7s ease-out;
+}
