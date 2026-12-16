@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowDownUp, RefreshCw, TrendingUp } from "lucide-react";
 import { api, fmtFiat } from "@/lib/api-client";
 import { Alert, LoadingBlock, cn } from "@/components/ui";
+import { CryptoIcon } from "@/components/crypto-icon";
 
 interface MarketTick {
   symbol: string;
@@ -211,6 +212,7 @@ export default function MarketsPage() {
                   >
                     ★
                   </button>
+                  <CryptoIcon symbol={m.symbol} size={30} />
                   <div>
                     <p className="font-bold text-slate-100">{m.symbol}</p>
                     <p className="text-xs text-slate-500">{m.name}</p>

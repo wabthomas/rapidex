@@ -6,6 +6,7 @@ import { CheckCircle2, AlertTriangle, Info, Copy, ArrowDownToLine, ArrowUpFromLi
 import { api, fmtFiat, RequestError } from "@/lib/api-client";
 import { validateWalletAddress } from "@/lib/domain/wallet";
 import { Alert, LoadingBlock, Spinner, cn } from "@/components/ui";
+import { CryptoIcon } from "@/components/crypto-icon";
 
 interface CatalogCrypto {
   id: string;
@@ -247,14 +248,15 @@ function BuyForm() {
                 key={c.symbol}
                 type="button"
                 onClick={() => setSymbol(c.symbol)}
-                className={`rounded-xl border px-3 py-2.5 text-sm font-bold transition ${
+                className={`flex flex-col items-center gap-1 rounded-xl border px-3 py-2.5 text-sm font-bold transition ${
                   c.symbol === symbol
                     ? "border-accent-500 bg-accent-500/10 text-accent-300"
                     : "border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-600"
                 }`}
               >
+                <CryptoIcon symbol={c.symbol} size={26} />
                 {c.symbol}
-                <span className="block text-[10px] font-normal text-slate-500">{c.name}</span>
+                <span className="text-[10px] font-normal text-slate-500">{c.name}</span>
               </button>
             ))}
           </div>

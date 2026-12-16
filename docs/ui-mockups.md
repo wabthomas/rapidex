@@ -502,3 +502,19 @@ Sur `/login` (dark theme conservé, carte existante) :
   « WhatsApp non configuré », « Code incorrect ou expiré ».
 - `/register` : même bouton Google sous le formulaire (pas de bloc WhatsApp —
   l'inscription WhatsApp est couverte par la première vérification de code).
+
+## 10. v4 — Logos réels des cryptomonnaies
+
+- **Assets** : logos officiels du repo `spothq/cryptocurrency-icons`
+  (licence **CC0**, copie locale dans `public/icons/crypto/*.png` — aucun
+  appel réseau externe, fonctionne hors ligne). Variante `128/color`
+  (logo en couleur, fond transparent).
+- **Composant** : `<CryptoIcon symbol="BTC" size={28} />`
+  (`src/components/crypto-icon.tsx`) — `onError` → repli pastille lettre
+  (comportement actuel) si l'asset manque.
+- **Emplacements** :
+  1. `/markets` — ligne de tableau : ★ + logo + symbole/nom ;
+  2. dashboard (carte « Marchés ») — pastille remplacée par le logo ;
+  3. `/buy` (et VENTE) — sélecteur de crypto : logo au-dessus du symbole.
+- Tailles :28–32 px, `loading="lazy"`, `alt=""` (décoratif — le symbole
+  texte reste la référence accessible).

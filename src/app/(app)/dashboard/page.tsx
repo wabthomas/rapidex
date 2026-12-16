@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { api, fmtDate, fmtFiat, fmtCrypto } from "@/lib/api-client";
 import { LoadingBlock, StatusBadge, Alert, cn } from "@/components/ui";
+import { CryptoIcon } from "@/components/crypto-icon";
 import { STATUS_LABELS, type OrderStatus } from "@/lib/domain/status";
 
 interface OrderRow {
@@ -192,9 +193,7 @@ export default function DashboardPage() {
               return (
                 <li key={m.symbol} className="flex items-center justify-between px-5 py-3">
                   <div className="flex items-center gap-3">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-800 text-[10px] font-black text-accent-400">
-                      {m.symbol.slice(0, 3)}
-                    </span>
+                    <CryptoIcon symbol={m.symbol} size={32} />
                     <div>
                       <p className="text-sm font-bold text-slate-100">{m.symbol}</p>
                       <p className="text-xs text-slate-500">{m.name}</p>
