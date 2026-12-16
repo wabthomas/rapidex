@@ -518,3 +518,54 @@ Sur `/login` (dark theme conservé, carte existante) :
   3. `/buy` (et VENTE) — sélecteur de crypto : logo au-dessus du symbole.
 - Tailles :28–32 px, `loading="lazy"`, `alt=""` (décoratif — le symbole
   texte reste la référence accessible).
+
+## 11. v5 — Page d'accueil inspirée d&apos;IZICHANGE (structure + animations)
+
+Identité conservée : **dark navy-950 / cyan** (contrainte v2) — on reprend la
+**structure, le rythme et les animations** d&apos;izichange.com, pas son thème clair.
+
+### Sections (dans l&apos;ordre)
+
+1. **Header collant** : logo · menu ancrés (Fonctionnement, Sécurité, Tarifs,
+   Support) · Connexion / Ouvrir un compte · burger mobile plein écran.
+2. **Hero** : titre à **mots animés en cascade** (stagger), badge,2 CTA,
+   visuel **globe** (image générée `public/images/landing/`) avec
+   **cartes de transaction flottantes** (« Paiement vérifié · 50 000 RWF »,
+   « BTC reçu ») et **points en orbite** — boucles CSS `mgx-float`,
+   `mgx-orbit`, `mgx-pulse-ring`.
+3. **Ticker live** : bandeau des taux RWF (`/api/catalog`, public) — repli
+   silencieux si indisponible (jamais de donnée fabriquée).
+4. **Marquee** : moyens de paiement (MTN MoMo, Airtel Money) en boucle
+   `mgx-marquee` + bandeau des cryptos avec les **vrais logos** (`CryptoIcon`).
+5. **Conversion mockup** (carte CSS, façon izichange) : « Vous payez
+   50 000 RWF → Vous recevez ≈ x BTC », mise à jour depuis le ticker.
+6. **Étapes01→04** (révélation au scroll, numéros en grand).
+7. **Stats** : compteurs animés au scroll (`useCountUp`) — chiffres réels
+   (2 niveaux,13 statuts,6 réseaux,100 % preuves).
+8. **Sécurité** : cartes avec pastilles d’icônes **flottantes** (tags façon
+   izichange Sécurité/Rapidité/Innovation).
+9. **Tarifs** (existant, conservé).
+10. **Support24/7** : visuel agent + lien vers le chat, réponse garantie
+    par ticket — aucun faux « agent en ligne ».
+11. **API REST** (équivalent IZICHANGEPAY) : aperçu endpoint + CTA doc.
+12. **CTA final** + **footer multi-colonnes** (Contact, Parcours, Services,
+    Légal) + réseaux sociaux (icônes lucide, liens `#`).
+
+### Composants
+
+- `src/components/landing/reveal.tsx` — `Reveal` (IntersectionObserver,
+  fade-up une fois, respecte `prefers-reduced-motion`).
+- `src/components/landing/support-chat.tsx` — bulle flottante (toutes pages
+  publiques, masquée sur `/admin`) : panneau chat, questions rapides FAQ,
+  réponse automatique via `src/lib/landing-faq.ts` (pur, testé), puis
+  escalation « Ouvrir un ticket » (/support si connecté, /login sinon) +
+  e-mail. Délai de saisie simulé **uniquement** pour l’assistant, pas
+  d’agents fictifs.
+- Keyframes ajoutées à `globals.css` : `mgx-float`, `mgx-orbit`,
+  `mgx-marquee`, `mgx-fade-up`, `mgx-pulse-ring`, `mgx-gradient-x` — toutes
+  désactivées sous `prefers-reduced-motion`.
+
+### Images générées (pas de copie du site d’inspiration)
+
+- `public/images/landing/hero-globe.png` — globe Afrique, réseau cyan, pièces.
+- `public/images/landing/support-agent.png` — agent support casque, tons navy.
