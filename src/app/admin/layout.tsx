@@ -54,7 +54,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       .get<AdminMe>("/api/admin/me")
       .then((m) => {
         setMe(m);
-        if (!m.totpEnabled) setShowTotp(true);
       })
       .catch((e) => {
         if (e instanceof RequestError && e.status === 403) setLoadError("Accès administrateur refusé");
@@ -63,7 +62,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       });
   }, [router]);
 
-  useEffect(load, [load]);
+  useEffect(load, [load, pathname]);
 
   async function logout() {
     await api.post("/api/auth/logout");
@@ -137,10 +136,23 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <div className="border-t border-white/10 p-4">
           <p className="truncate text-xs font-semibold text-white">{me.fullName}</p>
           <p className="text-[11px] text-slate-400">{me.roleName}</p>
-          <div className="mt-2 flex items-center justify-between">
+          <div className="mt-2 flex items-center justify-between gap-2">
             <Link href="/dashboard" className="text-[11px] text-accent-400 hover:underline">
               Vue client
             </Link>
+            {me.totpEnabled && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTotpInput("");
+                  setTotpError(null);
+                  setShowTotp(true);
+                }}
+                className="flex items-center gap-1 text-[11px] text-amber-300 hover:text-amber-200"
+              >
+                <KeyRound size={12} /> Code 2FA
+              </button>
+            )}
             <button onClick={logout} className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-white">
               <LogOut size={12} /> Quitter
             </button>
@@ -177,21 +189,32 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       </div>
 
       <div className="lg:pl-64">
-        <main className="mx-auto max-w-7xl px-4 py-6">{children}</main>
+        <main className="mx-auto max-w-7xl px-4 py-6">
+          {!me.totpEnabled && pathname !== "/admin/settings" && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              <div className="flex items-center gap-2.5">
+                <KeyRound size={18} className="shrink-0 text-amber-600" />
+                <span>
+                  <strong>2FA non activée</strong> — activez l&apos;authentification à deux facteurs pour effectuer des actions d&apos;administration.
+                </span>
+              </div>
+              <Link href="/admin/settings?setup2fa=1" className="btn-primary px-3.5 py-1.5 text-xs">
+                Configurer la 2FA
+              </Link>
+            </div>
+          )}
+          {children}
+        </main>
       </div>
 
-      {/* Modale TOTP */}
-      {showTotp && (
+      {/* Modale TOTP (uniquement quand la 2FA est déjà activée) */}
+      {showTotp && me.totpEnabled && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/70 p-4">
           <form onSubmit={saveTotp} className="card w-full max-w-sm p-6">
             <KeyRound size={28} className="text-accent-600" />
-            <h2 className="mt-3 text-lg font-black text-navy-900">
-              {me.totpEnabled ? "Code de vérification" : "Activez la 2FA"}
-            </h2>
+            <h2 className="mt-3 text-lg font-black text-navy-900">Code de vérification</h2>
             <p className="mt-1 text-sm text-slate-600">
-              {me.totpEnabled
-                ? "Saisissez le code de votre application d'authentification pour les actions sensibles."
-                : "Rendez-vous dans Paramètres → 2FA pour enregistrer votre application, puis saisissez un code ici."}
+              Saisissez le code à 6 chiffres de votre application d&apos;authentification pour les actions sensibles.
             </p>
             {totpError && (
               <div className="mt-3">
@@ -208,15 +231,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               autoFocus
             />
             <div className="mt-4 flex gap-2">
-              {me.totpEnabled && (
-                <button
-                  type="button"
-                  onClick={() => setShowTotp(false)}
-                  className="btn-secondary flex-1"
-                >
-                  Plus tard
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setShowTotp(false)}
+                className="btn-secondary flex-1"
+              >
+                Fermer
+              </button>
               <button type="submit" className="btn-primary flex-1">
                 Valider
               </button>
@@ -225,11 +246,20 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </div>
       )}
 
-      {/* Code mémorisé — bandeau discret */}
-      {getTotpCode() && me.totpEnabled && (
-        <div className="fixed bottom-2 right-2 z-30 hidden rounded-lg bg-navy-900/90 px-2.5 py-1 text-[10px] text-accent-400 lg:block">
-          2FA active · code en mémoire
-        </div>
+      {/* Code mémorisé — bandeau discret cliquable */}
+      {me.totpEnabled && (
+        <button
+          type="button"
+          onClick={() => {
+            setTotpInput("");
+            setTotpError(null);
+            setShowTotp(true);
+          }}
+          className="fixed bottom-3 right-3 z-30 flex items-center gap-1.5 rounded-lg bg-navy-900/90 px-3 py-1.5 text-[11px] font-medium text-accent-400 shadow-lg hover:bg-navy-800"
+        >
+          <KeyRound size={12} />
+          {getTotpCode() ? "2FA active · actualiser le code" : "Saisir le code 2FA"}
+        </button>
       )}
     </div>
   );
