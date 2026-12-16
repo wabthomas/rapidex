@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { Logo, Spinner, cn } from "@/components/ui";
-import { ClientSettings, type ThemeMode } from "@/components/client-settings";
+import { ClientPrefsContext, type ThemeMode } from "@/lib/client-prefs-context";
 import { isAppLang, translate, type AppLang } from "@/lib/i18n";
 
 interface Me {
@@ -33,12 +33,13 @@ const NAV = [
   { href: "/profile", key: "nav.profile", icon: User },
 ];
 
-/** Barre inférieure mobile : 4 onglets de navigation + onglet « Vous ». */
+/** Barre inférieure mobile : 4 onglets + onglet « Vous » (page Paramètres). */
 const MOBILE_NAV = [
   { href: "/dashboard", key: "nav.dashboard", icon: Home },
   { href: "/markets", key: "nav.markets", icon: TrendingUp },
   { href: "/portfolio", key: "nav.assets", icon: Wallet },
   { href: "/transactions", key: "nav.transactions", icon: ArrowLeftRight },
+  { href: "/settings", key: "nav.you", icon: User },
 ];
 
 const MORE = [
@@ -53,7 +54,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
   const [unread, setUnread] = useState(0);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [lang, setLang] = useState<AppLang>("fr");
   const [themeMode, setThemeMode] = useState<ThemeMode>("dark");
   const [resolvedTheme, setResolvedTheme] = useState<"dark" | "light">("dark");
@@ -118,7 +118,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   async function logout() {
     await api.post("/api/auth/logout");
-    setSettingsOpen(false);
     router.push("/");
     router.refresh();
   }
@@ -134,6 +133,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }
 
   return (
+    <ClientPrefsContext.Provider
+      value={{ lang, setLang: handleLangChange, themeMode, setThemeMode, refreshUser: loadMe }}
+    >
     <div className="min-h-screen bg-slate-950 text-slate-200" data-theme={resolvedTheme}>
       {/* Barre latérale desktop (toujours sombre) */}
       <aside
@@ -198,13 +200,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <p className="truncate px-2 text-xs text-slate-500">
             {me?.user.full_name ?? me?.user.email ?? "…"}
           </p>
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-300 hover:bg-slate-900/5 hover:text-white"
+          <Link
+            href="/settings"
+            className={cn(
+              "mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm transition",
+              pathname.startsWith("/settings")
+                ? "bg-accent-500/15 text-accent-400"
+                : "text-slate-300 hover:bg-slate-900/5 hover:text-white",
+            )}
           >
             <Settings size={16} aria-hidden /> {t("shell.settings")}
-          </button>
+          </Link>
           <button
             onClick={logout}
             className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-300 hover:bg-slate-900/5 hover:text-white"
@@ -235,15 +241,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-orange-500/150" />
               )}
             </Link>
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
+            <Link
+              href="/settings"
               className="flex h-9 w-9 items-center justify-center rounded-full bg-navy-800 text-xs font-bold text-accent-400"
               aria-label={t("settings.title")}
               title={t("settings.title")}
             >
               {(me?.user.full_name ?? "U").slice(0, 1).toUpperCase()}
-            </button>
+            </Link>
           </div>
         </header>
 
@@ -269,30 +274,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               </Link>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            className={cn(
-              "flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium",
-              settingsOpen ? "text-accent-600" : "text-slate-400",
-            )}
-          >
-            <User size={20} aria-hidden />
-            {t("nav.you")}
-          </button>
         </div>
       </nav>
-
-      <ClientSettings
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        lang={lang}
-        onLangChange={handleLangChange}
-        themeMode={themeMode}
-        onThemeModeChange={setThemeMode}
-        onProfileUpdated={loadMe}
-        onLogout={logout}
-      />
     </div>
+    </ClientPrefsContext.Provider>
   );
 }
