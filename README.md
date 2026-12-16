@@ -59,11 +59,12 @@ npm run dev                       # http://localhost:3000
 ## Tests & qualité
 
 ```bash
-npx vitest run      # 93 tests : transitions de statut, décimales/frais (BUY+SELL),
+npx vitest run      # 106 tests : transitions de statut, décimales/frais (BUY+SELL),
                     #            TOTP, adresses BTC/ETH/TRON/SOL, SHA-256,
                     #            PawaPay (corps/contrôle montant), WhatsApp (E.164,
                     #            templates), FCM (JWT RS256, corps message),
-                    #            synchro marchés (calcul RWF, seuils, providers)
+                    #            synchro marchés (calcul RWF, seuils, providers),
+#            auth sociale (E.164 WhatsApp, masquage, messages d'erreur)
 npx tsc --noEmit    # typage strict — 0 erreur
 npm run build       # build production
 ```
@@ -139,6 +140,14 @@ docs/                        architecture.md · database-schema.md · ui-mockups
      référence commande).
    - *Push APK* : `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`
      (clé PEM du compte de service Firebase, `\n` échappés).
+   - *Connexion Google* (une fois, hors dépôt) : Google Cloud Console →
+     OAuth client → redirect URI `https://<ref>.supabase.co/auth/v1/callback`,
+     puis Supabase Dashboard → Authentication → Providers → Google →
+     coller Client ID/Secret → Enable. Aucun secret dans l'application.
+   - *Connexion WhatsApp* : Supabase Dashboard → Authentication → Phone →
+     provider **Twilio** avec un expéditeur **WhatsApp activé** (Account SID,
+     Auth Token, Message Service SID). `external_phone_enabled` est déjà
+     activé sur le projet ; le premier code vérifié crée le compte si besoin.
    - *Marchés temps réel* : `CRON_SECRET` (cron Vercel `*/2` sur
      `/api/cron/sync-rates` — Binance public + open.er-api.com, sans clé ;
      sur un serveur Node long-lived un planificateur interne prend le relais,

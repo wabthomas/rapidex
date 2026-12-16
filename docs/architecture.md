@@ -476,3 +476,64 @@ devise fiable) — les derniers taux restent en place.
   dans les limites. open.er-api : 1 req/min gratuite → cadence 2 min.
 - Le cron Vercel minuté nécessite le plan Pro ; en Hobby, le planificateur
   serveur + le bouton admin couvrent les déploiements Node long-lived.
+
+## 14. v4 — Connexion Google + WhatsApp (2026-12-15)
+
+Deux canaux additionnels à l'email/mot de passe, gérés par **Supabase Auth**
+(aucun secret dans le dépôt, aucun code OAuth implémenté à la main).
+
+### Google (OAuth2 + PKCE)
+
+```
+Bouton → GET /api/auth/oauth/google
+       → supabase.auth.signInWithOAuth({ provider: "google",
+             redirectTo: APP_URL + "/auth/callback" })
+       →302 vers accounts.google.com (state + PKCE stockés en cookies)
+       → GET /auth/callback?code=… → exchangeCodeForSession → cookies de session
+       → audit auth.login (method=google) → /dashboard (ou /admin si rôle admin)
+```
+
+- **Configuration requise (une fois, hors dépôt)** :
+  1. Google Cloud Console → OAuth client → redirect URI
+     `https://<ref>.supabase.co/auth/v1/callback` ;
+  2. Supabase Dashboard → Authentication → Providers → Google →
+     coller Client ID/Secret → Enable.
+  Les credentials vivent dans Supabase, jamais dans le code ni la base.
+- `uri_allow_list` Supabase doit contenir l'URL de production (déjà
+  localhost + preview).
+- Repli : si le fournisseur n'est pas configuré, Supabase renvoie
+  `provider not enabled` → message FR explicite sur le formulaire.
+
+### WhatsApp (OTP téléphonique)
+
+```
+Étape1 : POST /api/auth/whatsapp/send    { phone }
+         → normalisation E.164 (07… → +2507…)
+         → rate-limit applicatif (5 échecs / 15 min / numéro)
+         → supabase.auth.signInWithOtp({ phone, options: { channel: "whatsapp" } })
+Étape2 : POST /api/auth/whatsapp/verify  { phone, token }
+         → verifyOtp({ type: "sms" }) → session cookies → audit → /dashboard
+```
+
+- Supabase envoie le code **via le fournisseur SMS configuré** (Twilio) sur le
+  canal WhatsApp : un expéditeur WhatsApp activé côté Twilio est requis.
+- `external_phone_enabled = true` (activé via `update_auth_config`), provider
+  Twilio (`sms_provider=twilio`) à renseigner dans le dashboard Supabase
+  (Account SID, Auth Token, Message Service SID).
+- Le premier code vérifié crée le compte s'il n'existe pas (inscription en
+  une étape), conformément au flux phone OTP de Supabase.
+- Rate-limit : protections Supabase (`rate_limit_sms_sent=30`,
+  `sms_max_frequency=5`) **+** `login_attempts` applicatif (même fenêtre que
+  l'email : 5 échecs / 15 min / numéro).
+
+### Règles transverses
+
+- Aucun nouveau secret côté application : Google → Supabase ; Twilio →
+  Supabase. `.env.local` inchangé.
+- Toutes les connexions (mot de passe, Google, WhatsApp) passent par les
+  mêmes cookies de session `@supabase/ssr` → middleware, RBAC, 2FA admin et
+  audit inchangés.
+- Les tentatives sont auditées (`auth.login`, `auth.login_failed`,
+  `auth.login_blocked`) avec la méthode utilisée.
+- Echec réseau/provider → jamais de session partielle : message FR +
+  réessai possible.

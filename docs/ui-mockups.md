@@ -476,3 +476,29 @@ Sur `/markets` (et réutilisé tel quel sur les cartes de l'accueil) :
   de faux « live ».
 - Pas de changement de mise en page : dark theme, tri, favoris et `fmtFiat`
   existants conservés.
+
+## 9. v4 — Maquettes : connexion Google + WhatsApp
+
+Sur `/login` (dark theme conservé, carte existante) :
+
+```
+┌─────────────────────────────────┐
+│ Connexion                       │
+│ [email        ]                 │
+│ [mot de passe ]                 │
+│ [   Se connecter (cyan)   ]     │
+│ Mot de passe oublié | Créer…    │
+│ ─────── ou continuer avec ───── │
+│ [G Continuer avec Google   ]    │  ← bouton plein, bordure slate, icône G
+│ ─────── ou par WhatsApp ────── │
+│ [ +250 7..  ] [Recevoir le code]│  ← étape1 : numéro E.164 (auto +250)
+│ [  6 chiffres      ] [Vérifier] │  ← étape2 : code reçu, « Modifier le numéro »
+└─────────────────────────────────┘
+```
+
+- Étapes WhatsApp enchaînées dans la même carte (disparition du bloc numéro
+  après envoi), compteur discret « Code envoyé au +2507…4567 ».
+- Erreurs dans l'`Alert` existant : « Connexion Google non configurée »,
+  « WhatsApp non configuré », « Code incorrect ou expiré ».
+- `/register` : même bouton Google sous le formulaire (pas de bloc WhatsApp —
+  l'inscription WhatsApp est couverte par la première vérification de code).
