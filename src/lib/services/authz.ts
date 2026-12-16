@@ -1,8 +1,15 @@
+import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { forbidden, notFound, unauthorized } from "@/lib/services/errors";
 import { verifyTotp } from "@/lib/services/totp";
 import { decryptSecret } from "@/lib/services/secret-box";
+import {
+  TWOFA_SESSION_COOKIE,
+  TWOFA_SESSION_TTL_SECONDS,
+  createTwofaSessionToken,
+  verifyTwofaSessionToken,
+} from "@/lib/services/twofa-session";
 import type { Actor, AdminContext } from "@/lib/types/db";
 
 export type { AdminContext };
@@ -89,13 +96,45 @@ export async function requireAdmin(): Promise<{ actor: Actor; ctx: AdminContext 
   };
 }
 
+/** Ouvre (ou prolonge) une session 2FA signée de 30 minutes. */
+export async function grantTwofaSession(adminId: string): Promise<void> {
+  const store = await cookies();
+  store.set(TWOFA_SESSION_COOKIE, createTwofaSessionToken(adminId), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: TWOFA_SESSION_TTL_SECONDS,
+  });
+}
+
+/** Supprime la session 2FA (déconnexion). */
+export async function clearTwofaSession(): Promise<void> {
+  const store = await cookies();
+  store.delete(TWOFA_SESSION_COOKIE);
+}
+
+async function hasValidTwofaSession(adminId: string): Promise<boolean> {
+  const store = await cookies();
+  const token = store.get(TWOFA_SESSION_COOKIE)?.value;
+  return Boolean(token && verifyTwofaSessionToken(token, adminId));
+}
+
 /**
- * Garde 2FA sur les mutations admin : exige un code TOTP valide
- * dans l'en-tête `x-totp` lorsque l'admin a activé le TOTP.
+ * Garde 2FA sur les mutations admin : une session 2FA valide (cookie
+ * signé, ouverte après une vérification TOTP) dispense de ressaisir le
+ * code à chaque étape. Sinon, exige un code TOTP valide dans l'en-tête
+ * `x-totp` lorsque l'admin a activé le TOTP.
  */
 export async function requireTotpForMutation(req: Request, ctx: AdminContext): Promise<void> {
   if (!ctx.totpEnabled) {
     throw forbidden("2FA obligatoire : activez l'authentification à deux facteurs");
+  }
+  // Session 2FA déjà ouverte : on la prolonge (fenêtre glissante) et on
+  // ne redemande pas de code pendant que l'admin travaille.
+  if (await hasValidTwofaSession(ctx.adminId)) {
+    await grantTwofaSession(ctx.adminId);
+    return;
   }
   const code = (req.headers.get("x-totp") ?? "").trim();
   if (!/^\d{6}$/.test(code)) {
@@ -113,6 +152,7 @@ export async function requireTotpForMutation(req: Request, ctx: AdminContext): P
   if (!verifyTotp(secret, code)) {
     throw forbidden("Code TOTP invalide ou expiré — saisissez un nouveau code 2FA");
   }
+  await grantTwofaSession(ctx.adminId);
 }
 
 /** Construit l'Actor admin pour les écritures. */

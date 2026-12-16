@@ -3,6 +3,7 @@ import { apiHandler, readJson } from "@/lib/api/http";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { badRequest, forbidden } from "@/lib/services/errors";
 import { adminGuard } from "@/lib/api/admin-guard";
+import { grantTwofaSession } from "@/lib/services/authz";
 import { verifyTotp } from "@/lib/services/totp";
 import { decryptSecret } from "@/lib/services/secret-box";
 import { logAudit } from "@/lib/services/audit";
@@ -33,6 +34,9 @@ export async function POST(req: Request) {
       .update({ totp_enabled: true, totp_enrolled_at: new Date().toISOString() })
       .eq("id", ctx.adminId);
     if (error) throw badRequest("Activation impossible");
+
+    // Le code vient d'être vérifié : on ouvre directement une session 2FA.
+    await grantTwofaSession(ctx.adminId);
 
     await logAudit({
       actorId: actor.id,

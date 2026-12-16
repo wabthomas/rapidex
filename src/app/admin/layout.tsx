@@ -48,6 +48,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [totpInput, setTotpInput] = useState("");
   const [totpError, setTotpError] = useState<string | null>(null);
   const [showTotp, setShowTotp] = useState(false);
+  const [verifyingTotp, setVerifyingTotp] = useState(false);
 
   const load = useCallback(() => {
     api
@@ -81,15 +82,27 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     router.refresh();
   }
 
-  function saveTotp(e: React.FormEvent) {
+  async function saveTotp(e: React.FormEvent) {
     e.preventDefault();
-    if (/^\d{6}$/.test(totpInput)) {
-      setTotpCode(totpInput);
+    if (!/^\d{6}$/.test(totpInput)) {
+      setTotpError("Code à 6 chiffres attendu");
+      return;
+    }
+    setVerifyingTotp(true);
+    setTotpCode(totpInput);
+    try {
+      // Valide immédiatement le code et ouvre la session 2FA (30 min) :
+      // les étapes suivantes ne redemandent plus de code.
+      await api.post("/api/admin/2fa/verify");
       setTotpError(null);
+      setTotpInput("");
       setShowTotp(false);
       load();
-    } else {
-      setTotpError("Code à 6 chiffres attendu");
+    } catch (err) {
+      setTotpCode(null);
+      setTotpError(err instanceof RequestError ? err.message : "Vérification impossible");
+    } finally {
+      setVerifyingTotp(false);
     }
   }
 
@@ -225,7 +238,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             <KeyRound size={28} className="text-accent-600" />
             <h2 className="mt-3 text-lg font-black text-slate-50">Code de vérification</h2>
             <p className="mt-1 text-sm text-slate-400">
-              Saisissez le code à 6 chiffres de votre application d&apos;authentification pour les actions sensibles.
+              Saisissez le code à 6 chiffres de votre application d&apos;authentification. Il reste
+              valable 30 minutes pour toutes les actions sensibles de la session.
             </p>
             {totpError && (
               <div className="mt-3">
@@ -249,7 +263,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               >
                 Fermer
               </button>
-              <button type="submit" className="btn-primary flex-1">
+              <button type="submit" disabled={verifyingTotp} className="btn-primary flex-1">
+                {verifyingTotp && <Spinner className="h-4 w-4 text-white" />}
                 Valider
               </button>
             </div>
