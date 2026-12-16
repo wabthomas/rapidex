@@ -148,8 +148,9 @@ docs/                        architecture.md · database-schema.md · ui-mockups
      provider **Twilio** avec un expéditeur **WhatsApp activé** (Account SID,
      Auth Token, Message Service SID). `external_phone_enabled` est déjà
      activé sur le projet ; le premier code vérifié crée le compte si besoin.
-   - *Marchés temps réel* : `CRON_SECRET` (cron Vercel `*/2` sur
+   - *Marchés temps réel* : `CRON_SECRET` (cron Vercel quotidien sur
      `/api/cron/sync-rates` — Binance public + open.er-api.com, sans clé ;
+     passer à `*/2 * * * *` sur le plan Pro pour une synchro toutes les 2 min ;
      sur un serveur Node long-lived un planificateur interne prend le relais,
      et le bouton « Synchroniser maintenant » des réglages reste disponible).
 3. **Vercel** (ou tout hébergeur Node) : build `next build`, runtime Node 20+.

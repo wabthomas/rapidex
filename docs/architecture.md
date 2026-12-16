@@ -436,8 +436,8 @@ devise fiable) — les derniers taux restent en place.
 
 ### Cadence et déclencheurs (3 niveaux)
 
-1. **Cron Vercel** — `vercel.json` → `GET /api/cron/sync-rates`
-   (`*/2 * * * *`), authentifié par `Authorization: Bearer ${CRON_SECRET}`.
+1. **Cron Vercel** — `vercel.json` → `GET /api/cron/sync-rates` (quotidien en
+   Hobby, `*/2 * * * *` sur le plan Pro), authentifié par `Authorization: Bearer ${CRON_SECRET}`.
 2. **Planificateur serveur** — sur un process Node long-lived (dev,
    self-hosted), le module `market-sync` enregistre un `setInterval` (2 min,
    via `globalThis` pour survivre au HMR) dès la première lecture de

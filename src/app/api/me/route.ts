@@ -2,6 +2,8 @@ import { z } from "zod";
 import { apiHandler, readJson } from "@/lib/api/http";
 import { resolveActor } from "@/lib/services/authz";
 import { getProfile, updateProfile } from "@/lib/services/users";
+import { getNotificationPrefs, updateNotificationPrefs } from "@/lib/services/notification-prefs";
+import { logAudit } from "@/lib/services/audit";
 
 const patchSchema = z.object({
   fullName: z.string().trim().min(2).max(120).optional(),
@@ -11,6 +13,14 @@ const patchSchema = z.object({
   dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).optional(),
   preferredLanguage: z.enum(["fr", "en", "sw"]).optional(),
   preferredCurrency: z.enum(["RWF", "USD", "EUR"]).optional(),
+  notificationPrefs: z
+    .object({
+      inApp: z.boolean(),
+      email: z.boolean(),
+      whatsapp: z.boolean(),
+      push: z.boolean(),
+    })
+    .optional(),
 });
 
 /** GET /api/me — profil + rôle + permissions admin. */
@@ -22,7 +32,8 @@ export async function GET() {
       actor.adminId && actor.permissions
         ? { adminId: actor.adminId, role: actor.role, permissions: [...actor.permissions] }
         : null;
-    return { user, profile, role: actor.role, admin };
+    const notificationPrefs = await getNotificationPrefs(actor.id);
+    return { user, profile, role: actor.role, admin, notificationPrefs };
   });
 }
 
@@ -31,7 +42,21 @@ export async function PATCH(req: Request) {
   return apiHandler(async () => {
     const actor = await resolveActor();
     const input = patchSchema.parse(await readJson(req));
-    await updateProfile(actor, input);
+    const { notificationPrefs, ...profileInput } = input;
+    if (Object.keys(profileInput).length > 0) {
+      await updateProfile(actor, profileInput);
+    }
+    if (notificationPrefs) {
+      await updateNotificationPrefs(actor.id, notificationPrefs);
+      await logAudit({
+        actorId: actor.id,
+        actorRole: actor.role,
+        action: "profile.notification_prefs_updated",
+        entityType: "users",
+        entityId: actor.id,
+        data: { ...notificationPrefs },
+      });
+    }
     return { success: true };
   });
 }
