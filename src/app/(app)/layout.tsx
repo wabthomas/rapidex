@@ -12,6 +12,7 @@ import {
   Bell,
   LogOut,
   ShieldCheck,
+  Wallet,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { Logo, Spinner, cn } from "@/components/ui";
@@ -27,6 +28,14 @@ const NAV = [
   { href: "/buy", label: "Acheter", icon: PlusCircle },
   { href: "/transactions", label: "Transactions", icon: ArrowLeftRight },
   { href: "/profile", label: "Profil", icon: User },
+];
+
+/** Barre inférieure mobile : 4 onglets (sans Acheter ni Profil). */
+const MOBILE_NAV = [
+  { href: "/dashboard", label: "Accueil", icon: Home },
+  { href: "/markets", label: "Marchés", icon: TrendingUp },
+  { href: "/portfolio", label: "Actifs", icon: Wallet },
+  { href: "/transactions", label: "Transactions", icon: ArrowLeftRight },
 ];
 
 const MORE = [
@@ -171,7 +180,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       {/* Navigation inférieure mobile */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-700 bg-slate-900 md:hidden">
         <div className="grid grid-cols-4">
-          {NAV.map(({ href, label, icon: Icon }) => {
+          {MOBILE_NAV.map(({ href, label, icon: Icon }) => {
             const active = pathname === href || pathname.startsWith(href + "/");
             return (
               <Link
