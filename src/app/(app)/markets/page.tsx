@@ -33,6 +33,7 @@ interface UniverseMarket {
   symbol: string;
   pair: string;
   name: string;
+  logoUrl: string | null;
   supported: boolean;
   fiatCurrency: string;
   fallbackRate: number | null;
@@ -59,6 +60,8 @@ const PAIR_BY_SYMBOL: Record<string, string> = {
 };
 
 const BINANCE_REST = "https://api.binance.com";
+const BINANCE_SYMBOLS_URL =
+  "https://www.binance.com/bapi/composite/v1/public/marketing/symbol/list";
 const FX_URL = "https://open.er-api.com/v6/latest/USD";
 const TOP_MARKETS = 150;
 const PAGE_SIZE = 30;
@@ -169,9 +172,10 @@ export default function MarketsPage() {
     setRefreshing(true);
     setError(null);
     try {
-      const [catalogData, tickersRes] = await Promise.all([
+      const [catalogData, tickersRes, logosRes] = await Promise.all([
         api.get<{ markets: CatalogMarket[] }>("/api/catalog").catch(() => ({ markets: [] })),
         fetch(`${BINANCE_REST}/api/v3/ticker/24hr`, { cache: "no-store" }).catch(() => null),
+        fetch(BINANCE_SYMBOLS_URL, { cache: "no-store" }).catch(() => null),
       ]);
       let rawTickers: TickerRow[] = [];
       if (tickersRes && tickersRes.ok) {
@@ -185,6 +189,32 @@ export default function MarketsPage() {
       const catalog = catalogData.markets ?? [];
       const catalogBySymbol = new Map(catalog.map((m) => [m.symbol, m]));
       const initialTickers: Record<string, LiveTicker> = {};
+
+      // Logos officiels + noms complets fournis par la liste symboles Binance
+      const logoByPair = new Map<string, { logo: string; name: string | null }>();
+      if (logosRes && logosRes.ok) {
+        try {
+          const json: unknown = await logosRes.json();
+          const rows = (json as { data?: unknown } | null)?.data;
+          if (Array.isArray(rows)) {
+            for (const raw of rows as {
+              symbol?: string;
+              logo?: string;
+              fullName?: string;
+              name?: string;
+            }[]) {
+              if (raw.symbol && raw.logo) {
+                logoByPair.set(raw.symbol, {
+                  logo: raw.logo,
+                  name: raw.fullName ?? raw.name ?? null,
+                });
+              }
+            }
+          }
+        } catch {
+          /* logos indisponibles : repli sur les icônes locales / lettres */
+        }
+      }
 
       const usdtRows = rawTickers
         .filter((r) => r.symbol && r.symbol.endsWith("USDT"))
@@ -208,6 +238,7 @@ export default function MarketsPage() {
         symbol: "USDT",
         pair: "",
         name: usdtCatalog?.name ?? "Tether USD",
+        logoUrl: null,
         supported: Boolean(usdtCatalog),
         fiatCurrency: usdtCatalog?.fiatCurrency ?? "RWF",
         fallbackRate: Number.isFinite(usdtFallback) ? usdtFallback : null,
@@ -222,6 +253,7 @@ export default function MarketsPage() {
         const symbol = pair.slice(0, -4);
         if (!symbol) continue;
         const catalogInfo = catalogBySymbol.get(symbol);
+        const logoMeta = logoByPair.get(pair);
         const priceUsd = Number(r.lastPrice);
         const changePct = Number(r.priceChangePercent);
         const volumeUsd = Number(r.quoteVolume);
@@ -235,7 +267,8 @@ export default function MarketsPage() {
         addRow({
           symbol,
           pair,
-          name: catalogInfo?.name ?? symbol,
+          name: catalogInfo?.name ?? logoMeta?.name ?? symbol,
+          logoUrl: logoMeta?.logo ?? null,
           supported: Boolean(catalogInfo),
           fiatCurrency: catalogInfo?.fiatCurrency ?? "RWF",
           fallbackRate: catalogInfo ? Number(catalogInfo.rate) : null,
@@ -249,10 +282,12 @@ export default function MarketsPage() {
         if (seen.has(c.symbol)) continue;
         const pair = PAIR_BY_SYMBOL[c.symbol];
         if (!pair) continue;
+        const logoMeta = logoByPair.get(pair);
         addRow({
           symbol: c.symbol,
           pair,
           name: c.name,
+          logoUrl: logoMeta?.logo ?? null,
           supported: true,
           fiatCurrency: c.fiatCurrency,
           fallbackRate: Number.isFinite(Number(c.rate)) ? Number(c.rate) : null,
@@ -697,7 +732,7 @@ export default function MarketsPage() {
               .join(" · ");
             const identity = (
               <>
-                <CryptoIcon symbol={m.symbol} size={26} />
+                <CryptoIcon symbol={m.symbol} src={m.logoUrl} size={26} />
                 <div className="min-w-0">
                   <p className="truncate text-sm font-bold text-slate-100">{m.symbol}</p>
                   <p className="truncate text-[10px] text-slate-500">{sub || "—"}</p>
