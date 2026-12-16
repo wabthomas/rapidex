@@ -64,6 +64,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   useEffect(load, [load, pathname]);
 
+  useEffect(() => {
+    const onTotpRequired = (ev: Event) => {
+      const msg = (ev as CustomEvent<string>).detail;
+      setTotpInput("");
+      setTotpError(msg || "Saisissez un nouveau code 2FA à 6 chiffres");
+      setShowTotp(true);
+    };
+    window.addEventListener("mgx:totp-required", onTotpRequired);
+    return () => window.removeEventListener("mgx:totp-required", onTotpRequired);
+  }, []);
+
   async function logout() {
     await api.post("/api/auth/logout");
     router.push("/");

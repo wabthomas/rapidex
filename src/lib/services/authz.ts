@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { forbidden, notFound, unauthorized } from "@/lib/services/errors";
 import { verifyTotp } from "@/lib/services/totp";
+import { decryptSecret } from "@/lib/services/secret-box";
 import type { Actor, AdminContext } from "@/lib/types/db";
 
 export type { AdminContext };
@@ -96,15 +97,21 @@ export async function requireTotpForMutation(req: Request, ctx: AdminContext): P
   if (!ctx.totpEnabled) {
     throw forbidden("2FA obligatoire : activez l'authentification à deux facteurs");
   }
-  const code = req.headers.get("x-totp") ?? "";
+  const code = (req.headers.get("x-totp") ?? "").trim();
+  if (!/^\d{6}$/.test(code)) {
+    throw forbidden("Code TOTP requis — saisissez le code à 6 chiffres de votre application 2FA");
+  }
   const { data: row, error } = await createAdminClient()
     .from("admin_users")
     .select("totp_secret_enc")
     .eq("id", ctx.adminId)
     .maybeSingle();
   if (error || !row?.totp_secret_enc) throw forbidden("2FA obligatoire");
-  if (!verifyTotp(row.totp_secret_enc, code)) {
-    throw forbidden("Code TOTP invalide ou expiré");
+  const secret = row.totp_secret_enc.startsWith("v1.")
+    ? decryptSecret(row.totp_secret_enc)
+    : row.totp_secret_enc;
+  if (!verifyTotp(secret, code)) {
+    throw forbidden("Code TOTP invalide ou expiré — saisissez un nouveau code 2FA");
   }
 }
 

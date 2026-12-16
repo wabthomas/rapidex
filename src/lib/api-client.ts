@@ -67,6 +67,10 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 
   if (!res.ok || !payload?.ok) {
     const err = payload?.error ?? { code: "NETWORK", message: `Erreur ${res.status}` };
+    if (res.status === 403 && /TOTP/i.test(err.message) && typeof window !== "undefined") {
+      setTotpCode(null);
+      window.dispatchEvent(new CustomEvent("mgx:totp-required", { detail: err.message }));
+    }
     throw new RequestError(res.status, err.code, err.message, err.details);
   }
   return payload.data as T;
