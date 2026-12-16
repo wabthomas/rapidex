@@ -1,3 +1,4 @@
+import QRCode from "qrcode";
 import { apiHandler } from "@/lib/api/http";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { badRequest } from "@/lib/services/errors";
@@ -7,7 +8,8 @@ import { encryptSecret } from "@/lib/services/secret-box";
 import { logAudit } from "@/lib/services/audit";
 
 /**
- * POST /api/admin/2fa/setup — génère un secret TOTP (chiffré) à scanner.
+ * POST /api/admin/2fa/setup — génère un secret TOTP (chiffré) et son QR code
+ * (généré localement côté serveur, sans service tiers) à scanner dans Google Authenticator.
  * L'activation réelle passe par /2fa/enable avec un code valide.
  */
 export async function POST(req: Request) {
@@ -32,10 +34,20 @@ export async function POST(req: Request) {
       entityId: ctx.adminId,
     });
 
+    const account = ctx.fullName ?? "Administrateur MG-Exchange";
+    const otpauth = otpauthUri(secret, account);
+    const qrDataUrl = await QRCode.toDataURL(otpauth, {
+      errorCorrectionLevel: "M",
+      width: 240,
+      margin: 2,
+      color: { dark: "#0a1526", light: "#ffffff" },
+    });
+
     return {
       secret,
-      otpauth: otpauthUri(secret, ctx.fullName ?? "Administrateur"),
-      account: ctx.fullName ?? "Administrateur MG-Exchange",
+      otpauth,
+      qrDataUrl,
+      account,
     };
   });
 }

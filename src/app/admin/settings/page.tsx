@@ -52,7 +52,7 @@ export default function AdminSettingsPage() {
   });
 
   // 2FA
-  const [setup, setSetup] = useState<{ secret: string; otpauth: string } | null>(null);
+  const [setup, setSetup] = useState<{ secret: string; otpauth: string; qrDataUrl?: string } | null>(null);
   const [totpCode, setTotpCodeLocal] = useState("");
   const [copied, setCopied] = useState(false);
 
@@ -96,7 +96,7 @@ export default function AdminSettingsPage() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.post<{ secret: string; otpauth: string }>("/api/admin/2fa/setup");
+      const r = await api.post<{ secret: string; otpauth: string; qrDataUrl?: string }>("/api/admin/2fa/setup");
       setSetup(r);
     } catch (e) {
       setError(e instanceof RequestError ? e.message : "Initialisation impossible");
@@ -491,42 +491,61 @@ export default function AdminSettingsPage() {
           {!setup ? (
             <div className="space-y-3">
               <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
-                Étape 1 : générez un secret et ajoutez-le dans votre application (Google
-                Authenticator, Authy, 1Password…).
+                Étape 1 : générez un QR code et scannez-le avec Google Authenticator, Authy ou 1Password.
               </p>
               <button onClick={start2fa} disabled={busy} className="btn-primary">
-                {busy ? <Spinner className="h-4 w-4 text-white" /> : null} Générer le secret TOTP
+                {busy ? <Spinner className="h-4 w-4 text-white" /> : null} Générer le QR code 2FA
               </button>
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="rounded-xl border border-accent-200 bg-accent-50/50 p-4">
+              <div className="rounded-xl border border-accent-200 bg-accent-50/50 p-4 space-y-4">
                 <p className="text-xs font-bold uppercase tracking-wide text-accent-700">
-                  Étape 2 — ajoutez ce secret à votre application
+                  Étape 2 — scannez ce QR code avec Google Authenticator
                 </p>
-                <div className="mt-2 flex items-center gap-2">
-                  <code className="flex-1 break-all font-mono text-sm font-bold text-navy-900">
-                    {setup.secret}
-                  </code>
-                  <button
-                    onClick={() => {
-                      navigator.clipboard.writeText(setup.secret);
-                      setCopied(true);
-                      setTimeout(() => setCopied(false), 2000);
-                    }}
-                    className="btn-secondary px-2.5 py-1.5 text-xs"
-                  >
-                    {copied ? <CheckCircle2 size={13} className="text-emerald-600" /> : <Copy size={13} />}
-                  </button>
+                {setup.qrDataUrl && (
+                  <div className="flex justify-center">
+                    <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={setup.qrDataUrl}
+                        alt="QR code 2FA à scanner dans Google Authenticator"
+                        width={220}
+                        height={220}
+                        className="h-[220px] w-[220px] rounded-lg"
+                      />
+                    </div>
+                  </div>
+                )}
+                <div className="border-t border-accent-200/70 pt-3">
+                  <p className="text-[11px] font-medium text-slate-600">
+                    Ou saisissez la clé manuellement (si vous ne pouvez pas scanner) :
+                  </p>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <code className="flex-1 break-all rounded-lg bg-white/80 px-2.5 py-1.5 font-mono text-xs font-bold text-navy-900">
+                      {setup.secret}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(setup.secret);
+                        setCopied(true);
+                        setTimeout(() => setCopied(false), 2000);
+                      }}
+                      className="btn-secondary px-2.5 py-1.5 text-xs"
+                    >
+                      {copied ? <CheckCircle2 size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                    </button>
+                  </div>
                 </div>
-                <p className="mt-2 break-all font-mono text-[10px] text-slate-500">{setup.otpauth}</p>
               </div>
               <form onSubmit={enable2fa} className="space-y-3">
                 <div>
-                  <label className="label">Étape 3 — code à 6 chiffres</label>
+                  <label className="label">Étape 3 — code à 6 chiffres affiché dans l&apos;application</label>
                   <input
                     className="input text-center font-mono text-lg tracking-[0.4em]"
                     inputMode="numeric"
+                    autoComplete="one-time-code"
                     maxLength={6}
                     value={totpCode}
                     onChange={(e) => setTotpCodeLocal(e.target.value.replace(/\D/g, ""))}
