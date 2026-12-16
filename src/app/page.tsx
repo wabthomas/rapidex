@@ -3,10 +3,9 @@ import { Logo } from "@/components/ui";
 
 const STEPS = [
   { n: "1", t: "Créez votre commande", d: "Choisissez la cryptomonnaie, le réseau et le montant. Récapitulatif clair avant validation." },
-  { n: "2", t: "Payez par Mobile Money", d: "Instructions précises : numéro bénéficiaire, montant exact, délai. Copiez d'un clic." },
-  { n: "3", t: "Déposez votre preuve", d: "Référence de la transaction et capture du transfert. Déclaration officielle." },
-  { n: "4", t: "Vérification rigoureuse", d: "Notre équipe contrôle documentaire ET réception réelle des fonds. Jamais une simple capture." },
-  { n: "5", t: "Recevez vos crypto", d: "Transfert sur votre portefeuille, suivi des confirmations blockchain, reçu final." },
+  { n: "2", t: "Payez et déclarez", d: "Payez par Mobile Money puis déclarez votre paiement : référence de transaction et capture du transfert." },
+  { n: "3", t: "Vérification rigoureuse", d: "Notre équipe contrôle documentaire ET réception réelle des fonds. Jamais une simple capture." },
+  { n: "4", t: "Recevez vos crypto", d: "Transfert sur votre portefeuille, suivi des confirmations blockchain, reçu final." },
 ];
 
 const FEATURES = [
@@ -83,7 +82,7 @@ export default function HomePage() {
         <p className="mx-auto mt-3 max-w-2xl text-center text-slate-600">
           De la création de la commande au reçu final, chaque étape est visible dans votre espace.
         </p>
-        <ol className="mt-12 grid gap-5 md:grid-cols-5">
+        <ol className="mt-12 grid gap-5 md:grid-cols-4">
           {STEPS.map((s) => (
             <li key={s.n} className="card p-5">
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-navy-800 text-sm font-black text-accent-400">

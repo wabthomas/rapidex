@@ -289,7 +289,7 @@ export default function OrderDetailPage() {
             const current = stepIdx === i;
             const bad = isRejectedFamily(order.status) || isDisputed(order.status);
             return (
-              <li key={s.status} className="flex items-center">
+              <li key={s.label} className="flex items-center">
                 <div
                   className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
                     done

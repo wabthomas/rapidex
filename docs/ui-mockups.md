@@ -166,8 +166,8 @@ Montant envoyé*      [68766]    Devise            RWF (fixe)
 
 ### 3.7 Suivi commande (`/orders/[ref]`)
 ```
-Pipeline (7 cases, cyan = fait, orange = courant) :
-  Commande → Paiement → Déclaré → Vérification → Reçu → Envoyé → Confirmé → Terminé
+Pipeline (4 étapes, cyan = fait, orange = courant) :
+  Paiement → Vérification → Envoi crypto → Terminée
 
 • PAYMENT_SUBMITTED / UNDER_REVIEW : « Vérification en cours — ne payez qu'une fois »
   + récap déclaration + justificatif (aperçu)

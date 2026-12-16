@@ -115,33 +115,23 @@ export const STATUS_COLORS: Record<OrderStatus, string> = {
   REFUNDED: "bg-slate-200 text-slate-800",
 };
 
-/** Étapes visibles sur la timeline client (par statut). */
-export const CLIENT_STEPS: { status: OrderStatus; label: string }[] = [
-  { status: "PAYMENT_PENDING", label: "Instructions de paiement" },
-  { status: "PAYMENT_SUBMITTED", label: "Justificatif déposé" },
-  { status: "PAYMENT_UNDER_REVIEW", label: "Vérification" },
-  { status: "PAYMENT_RECEIVED", label: "Paiement confirmé" },
-  { status: "CRYPTO_PROCESSING", label: "Transfert en préparation" },
-  { status: "CRYPTO_BROADCAST", label: "Crypto envoyée" },
-  { status: "BLOCKCHAIN_CONFIRMING", label: "Confirmations réseau" },
-  { status: "COMPLETED", label: "Terminée" },
-];
-
-/** Ordre de progression pour situer une commande dans le pipeline client. */
-const STEP_ORDER: OrderStatus[] = [
-  "DRAFT",
-  "PAYMENT_PENDING",
-  "PAYMENT_SUBMITTED",
-  "PAYMENT_UNDER_REVIEW",
-  "PAYMENT_RECEIVED",
-  "CRYPTO_PROCESSING",
-  "CRYPTO_BROADCAST",
-  "BLOCKCHAIN_CONFIRMING",
-  "COMPLETED",
+/**
+ * Étapes visibles sur la timeline client — 4 étapes regroupant les statuts
+ * internes (la machine à états complète reste inchangée pour l'audit et la
+ * sécurité). Le client ne voit que la progression simplifiée.
+ */
+export const CLIENT_STEPS: { label: string; statuses: OrderStatus[] }[] = [
+  { label: "Paiement", statuses: ["PAYMENT_PENDING"] },
+  { label: "Vérification", statuses: ["PAYMENT_SUBMITTED", "PAYMENT_UNDER_REVIEW"] },
+  {
+    label: "Envoi crypto",
+    statuses: ["PAYMENT_RECEIVED", "CRYPTO_PROCESSING", "CRYPTO_BROADCAST", "BLOCKCHAIN_CONFIRMING"],
+  },
+  { label: "Terminée", statuses: ["COMPLETED"] },
 ];
 
 export function clientStepIndex(status: OrderStatus): number {
-  return STEP_ORDER.indexOf(status);
+  return CLIENT_STEPS.findIndex((step) => step.statuses.includes(status));
 }
 
 export function isTerminal(status: OrderStatus): boolean {

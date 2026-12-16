@@ -7,6 +7,7 @@ import {
   ORDER_STATUSES,
   isTerminal,
   clientStepIndex,
+  CLIENT_STEPS,
 } from "@/lib/domain/status";
 
 /**
@@ -108,9 +109,14 @@ describe("machine à états des commandes", () => {
   });
 
   it("l'index client positionne correctement les étapes", () => {
-    expect(clientStepIndex("DRAFT")).toBe(0);
-    expect(clientStepIndex("PAYMENT_UNDER_REVIEW")).toBe(3);
-    expect(clientStepIndex("COMPLETED")).toBe(8);
+    expect(CLIENT_STEPS).toHaveLength(4);
+    expect(clientStepIndex("DRAFT")).toBe(-1);
+    expect(clientStepIndex("PAYMENT_PENDING")).toBe(0);
+    expect(clientStepIndex("PAYMENT_SUBMITTED")).toBe(1);
+    expect(clientStepIndex("PAYMENT_UNDER_REVIEW")).toBe(1);
+    expect(clientStepIndex("PAYMENT_RECEIVED")).toBe(2);
+    expect(clientStepIndex("BLOCKCHAIN_CONFIRMING")).toBe(2);
+    expect(clientStepIndex("COMPLETED")).toBe(3);
     expect(clientStepIndex("REJECTED")).toBe(-1);
   });
 
