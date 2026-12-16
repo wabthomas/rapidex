@@ -413,3 +413,127 @@ preuve (ce dernier reste disponible). Il ne concerne que les commandes **ACHAT**
 Activation runtime : `platform_settings` → `pawapay_enabled`,
 `whatsapp_enabled`, `push_enabled` (booléens, onglet « Canaux » des réglages
 admin) — les trois exigent aussi leurs variables d'environnement.
+
+## 13. v3 — Synchronisation temps réel des marchés (2026-12-15)
+
+L'écran **Marchés** (et l'accueil) affichent les taux de `exchange_rates`.
+Objectif : ces taux suivent le marché en quasi temps réel, sans clé API et
+sans simuler de données.
+
+### Sources (cléless, gratuites)
+
+| Donnée | Source | Endpoint |
+|---|---|---|
+| Prix crypto → USDT | **Binance REST public** | `GET /api/v3/ticker/24hr?symbols=[…]` |
+| Taux USD → RWF | **open.er-api.com** | `GET /v6/latest/USD` → `rates.RWF` |
+
+Taux calculé : `rate_RWF = prix_USDT × taux_USDT_RWF` (décimal exact via
+`mulDec` de `src/lib/domain/money.ts`, jamais de float pour le stockage).
+Paires : `BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `TRXUSDT`, `USDCUSDT` ;
+`USDT` = taux RWF directement (stable). Si l'API FX échoue, la
+synchronisation est **annulée** (on ne recalcule jamais un taux RWF sans
+devise fiable) — les derniers taux restent en place.
+
+### Cadence et déclencheurs (3 niveaux)
+
+1. **Cron Vercel** — `vercel.json` → `GET /api/cron/sync-rates`
+   (`*/2 * * * *`), authentifié par `Authorization: Bearer ${CRON_SECRET}`.
+2. **Planificateur serveur** — sur un process Node long-lived (dev,
+   self-hosted), le module `market-sync` enregistre un `setInterval` (2 min,
+   via `globalThis` pour survivre au HMR) dès la première lecture de
+   `/api/catalog`. Désactivé automatiquement sur Vercel (serverless) où le
+   cron fait foi (`process.env.VERCEL`).
+3. **Manuel** — bouton « Synchroniser maintenant » (onglet Taux des réglages
+   admin, permission `settings.manage`) → `POST /api/cron/sync-rates`.
+
+### Règles d'insertion (anti-bruit, historique propre)
+
+- Nouvelle ligne `exchange_rates` seulement si `|Δ| ≥ 0,05 %` depuis le dernier
+  taux **ou** si le dernier a plus de **5 min** (l'historique sert au calcul de
+  la variation 24 h — un point récent est toujours nécessaire).
+- Clôture de l'ancienne ligne (`effective_to = now`) puis insertion du
+  nouveau, `source = 'BINANCE'` (les saisies manuelles restent `MANUAL`).
+- **Précédence manuelle** : si le taux ouvert d'une crypto est `MANUAL`, le
+  cron et le planificateur le **respectent** (aucune écriture). Seul le bouton
+  admin « Synchroniser maintenant » force la reprise (`force: true`).
+- Aucune ligne insérée si le fetch provider échoue (timeout 8 s, best-effort) :
+  jamais de taux inventé.
+
+### Lecture côté client
+
+- `GET /api/catalog` expose en plus `syncedAt` (max `effective_from` des taux
+  actifs) et `sources` (origines des taux actifs).
+- L'écran Marchés rafraîchit les données **toutes les 20 s** et affiche un
+  badge « ● Live » avec l'heure de dernière synchro ; bouton manuel de
+  rafraîchissement. En cas d'échec serveur, les derniers taux connus restent
+  affichés avec leur horodatage (jamais de données fabriquées).
+
+### Échecs et limites
+
+- Sandbox sans egress provider : la synchro échoue proprement (état
+  « derniers taux connus »), les tests couvrent le calcul via fetch simulé.
+- Rate-limit Binance : endpoint `24hr` poids faible, cadence 2 min largement
+  dans les limites. open.er-api : 1 req/min gratuite → cadence 2 min.
+- Le cron Vercel minuté nécessite le plan Pro ; en Hobby, le planificateur
+  serveur + le bouton admin couvrent les déploiements Node long-lived.
+
+## 14. v4 — Connexion Google + WhatsApp (2026-12-15)
+
+Deux canaux additionnels à l'email/mot de passe, gérés par **Supabase Auth**
+(aucun secret dans le dépôt, aucun code OAuth implémenté à la main).
+
+### Google (OAuth2 + PKCE)
+
+```
+Bouton → GET /api/auth/oauth/google
+       → supabase.auth.signInWithOAuth({ provider: "google",
+             redirectTo: APP_URL + "/auth/callback" })
+       →302 vers accounts.google.com (state + PKCE stockés en cookies)
+       → GET /auth/callback?code=… → exchangeCodeForSession → cookies de session
+       → audit auth.login (method=google) → /dashboard (ou /admin si rôle admin)
+```
+
+- **Configuration requise (une fois, hors dépôt)** :
+  1. Google Cloud Console → OAuth client → redirect URI
+     `https://<ref>.supabase.co/auth/v1/callback` ;
+  2. Supabase Dashboard → Authentication → Providers → Google →
+     coller Client ID/Secret → Enable.
+  Les credentials vivent dans Supabase, jamais dans le code ni la base.
+- `uri_allow_list` Supabase doit contenir l'URL de production (déjà
+  localhost + preview).
+- Repli : si le fournisseur n'est pas configuré, Supabase renvoie
+  `provider not enabled` → message FR explicite sur le formulaire.
+
+### WhatsApp (OTP téléphonique)
+
+```
+Étape1 : POST /api/auth/whatsapp/send    { phone }
+         → normalisation E.164 (07… → +2507…)
+         → rate-limit applicatif (5 échecs / 15 min / numéro)
+         → supabase.auth.signInWithOtp({ phone, options: { channel: "whatsapp" } })
+Étape2 : POST /api/auth/whatsapp/verify  { phone, token }
+         → verifyOtp({ type: "sms" }) → session cookies → audit → /dashboard
+```
+
+- Supabase envoie le code **via le fournisseur SMS configuré** (Twilio) sur le
+  canal WhatsApp : un expéditeur WhatsApp activé côté Twilio est requis.
+- `external_phone_enabled = true` (activé via `update_auth_config`), provider
+  Twilio (`sms_provider=twilio`) à renseigner dans le dashboard Supabase
+  (Account SID, Auth Token, Message Service SID).
+- Le premier code vérifié crée le compte s'il n'existe pas (inscription en
+  une étape), conformément au flux phone OTP de Supabase.
+- Rate-limit : protections Supabase (`rate_limit_sms_sent=30`,
+  `sms_max_frequency=5`) **+** `login_attempts` applicatif (même fenêtre que
+  l'email : 5 échecs / 15 min / numéro).
+
+### Règles transverses
+
+- Aucun nouveau secret côté application : Google → Supabase ; Twilio →
+  Supabase. `.env.local` inchangé.
+- Toutes les connexions (mot de passe, Google, WhatsApp) passent par les
+  mêmes cookies de session `@supabase/ssr` → middleware, RBAC, 2FA admin et
+  audit inchangés.
+- Les tentatives sont auditées (`auth.login`, `auth.login_failed`,
+  `auth.login_blocked`) avec la méthode utilisée.
+- Echec réseau/provider → jamais de session partielle : message FR +
+  réessai possible.

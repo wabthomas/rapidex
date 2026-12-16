@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowDownUp, TrendingUp } from "lucide-react";
+import { ArrowDownUp, RefreshCw, TrendingUp } from "lucide-react";
 import { api, fmtFiat } from "@/lib/api-client";
 import { Alert, LoadingBlock, cn } from "@/components/ui";
 
@@ -17,6 +17,8 @@ interface MarketTick {
 
 type SortKey = "name" | "rate" | "change";
 
+const REFRESH_MS = 20_000;
+
 /** Écran Marchés : taux réels + variation 24 h dérivés de l'historique des taux. */
 export default function MarketsPage() {
   const [markets, setMarkets] = useState<MarketTick[] | null>(null);
@@ -24,19 +26,49 @@ export default function MarketsPage() {
   const [sort, setSort] = useState<SortKey>("name");
   const [favorites, setFavorites] = useState<string[]>([]);
   const [onlyFavorites, setOnlyFavorites] = useState(false);
+  // Fraîcheur des taux (indicateur Live)
+  const [syncedAt, setSyncedAt] = useState<string | null>(null);
+  const [sources, setSources] = useState<string[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadMarkets = useCallback(() => {
+    setRefreshing(true);
+    api
+      .get<{ markets: MarketTick[]; syncedAt: string | null; sources: string[] }>(
+        "/api/catalog",
+      )
+      .then((d) => {
+        setMarkets(d.markets ?? []);
+        setSyncedAt(d.syncedAt ?? null);
+        setSources(d.sources ?? []);
+        setError(null);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Marchés indisponibles"))
+      .finally(() => setRefreshing(false));
+  }, []);
 
   useEffect(() => {
-    api
-      .get<{ markets: MarketTick[] }>("/api/catalog")
-      .then((d) => setMarkets(d.markets ?? []))
-      .catch((e) => setError(e instanceof Error ? e.message : "Marchés indisponibles"));
+    loadMarkets();
     try {
       const raw = localStorage.getItem("mgx_favorites");
       if (raw) setFavorites(JSON.parse(raw));
     } catch {
       /* prefs absentes */
     }
-  }, []);
+  }, [loadMarkets]);
+
+  // Auto-refresh « temps réel » : re-téléchargement toutes les20 s
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") loadMarkets();
+    }, REFRESH_MS);
+    return () => clearInterval(t);
+  }, [loadMarkets]);
+
+  const live = sources.includes("BINANCE");
+  const syncedLabel = syncedAt
+    ? new Date(syncedAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    : null;
 
   function toggleFavorite(symbol: string) {
     setFavorites((prev) => {
@@ -69,7 +101,43 @@ export default function MarketsPage() {
           <h1 className="text-2xl font-black text-slate-50">Marchés</h1>
           <p className="text-sm text-slate-400">Taux en direct · variation sur 24 h</p>
         </div>
-        <TrendingUp className="text-accent-400" size={28} aria-hidden />
+        <div className="flex items-center gap-2">
+          {/* Indicateur de fraîcheur (docs/ui-mockups §8) */}
+          <span
+            title={
+              syncedLabel
+                ? `Dernière synchronisation à ${syncedLabel}`
+                : "Aucune synchronisation récente"
+            }
+            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+              live && syncedLabel
+                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                : syncedLabel
+                  ? "border-orange-500/40 bg-orange-500/10 text-orange-300"
+                  : "border-slate-700 bg-slate-900 text-slate-400"
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                live && syncedLabel ? "animate-pulse bg-emerald-400" : syncedLabel ? "bg-orange-400" : "bg-slate-500"
+              }`}
+            />
+            {live && syncedLabel
+              ? `Live · MAJ ${syncedLabel}`
+              : syncedLabel
+                ? `Taux manuels · ${syncedLabel}`
+                : "Taux non synchronisés"}
+          </span>
+          <button
+            onClick={loadMarkets}
+            disabled={refreshing}
+            aria-label="Rafraîchir les marchés"
+            className="rounded-full border border-slate-700 bg-slate-900 p-2 text-slate-400 transition hover:border-accent-500 hover:text-accent-300 disabled:opacity-50"
+          >
+            <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />
+          </button>
+          <TrendingUp className="hidden text-accent-400 sm:block" size={28} aria-hidden />
+        </div>
       </header>
 
       <div className="flex gap-2">

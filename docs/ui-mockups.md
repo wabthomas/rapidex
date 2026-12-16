@@ -460,3 +460,45 @@ Push FCM    Inactif   [compte service]   0 token enregistré
 Application APK elle-même (le backend et le protocole d'enregistrement sont
 prêts), envois programmés (cron), signed-callbacks RFC-9421 (durcissement
 optionnel documenté), canaux SMS.
+
+## 8. v3 — Marchés en direct (badge de fraîcheur)
+
+Sur `/markets` (et réutilisé tel quel sur les cartes de l'accueil) :
+
+- **En-tête** : à droite du titre « Marchés », un badge
+  `● Live · MAJ 14:32:05` (point vert = taux synchronisés depuis Binance ;
+  point orange « Taux manuels » si `sources = MANUAL` seul) + bouton ⟳ de
+  rafraîchissement immédiat.
+- **Auto-refresh** : les lignes se re-téléchargent toutes les 20 s sans
+  rechargement de page (le tri et les favoris sont préservés).
+- **Repli** : si la synchro échoue, le badge passe en `● Derniers taux
+  14:30:00` (gris) — l'horodatage dit toujours l'âge réel des données, jamais
+  de faux « live ».
+- Pas de changement de mise en page : dark theme, tri, favoris et `fmtFiat`
+  existants conservés.
+
+## 9. v4 — Maquettes : connexion Google + WhatsApp
+
+Sur `/login` (dark theme conservé, carte existante) :
+
+```
+┌─────────────────────────────────┐
+│ Connexion                       │
+│ [email        ]                 │
+│ [mot de passe ]                 │
+│ [   Se connecter (cyan)   ]     │
+│ Mot de passe oublié | Créer…    │
+│ ─────── ou continuer avec ───── │
+│ [G Continuer avec Google   ]    │  ← bouton plein, bordure slate, icône G
+│ ─────── ou par WhatsApp ────── │
+│ [ +250 7..  ] [Recevoir le code]│  ← étape1 : numéro E.164 (auto +250)
+│ [  6 chiffres      ] [Vérifier] │  ← étape2 : code reçu, « Modifier le numéro »
+└─────────────────────────────────┘
+```
+
+- Étapes WhatsApp enchaînées dans la même carte (disparition du bloc numéro
+  après envoi), compteur discret « Code envoyé au +2507…4567 ».
+- Erreurs dans l'`Alert` existant : « Connexion Google non configurée »,
+  « WhatsApp non configuré », « Code incorrect ou expiré ».
+- `/register` : même bouton Google sous le formulaire (pas de bloc WhatsApp —
+  l'inscription WhatsApp est couverte par la première vérification de code).

@@ -1,12 +1,21 @@
 import { apiHandler } from "@/lib/api/http";
 import { getCatalog, getMarkets } from "@/lib/services/pricing";
+import { ensureMarketSyncScheduler, getRatesFreshness } from "@/lib/services/market-sync";
 
 /** GET /api/catalog — cryptomonnaies + réseaux compatibles + marchés (taux, var. 24 h). */
 export async function GET() {
+  // Synchro périodique des taux (process long-lived ; sur Vercel : cron dédié)
+  ensureMarketSyncScheduler();
   return apiHandler(async () => {
-    const [catalog, markets] = await Promise.all([getCatalog(), getMarkets()]);
+    const [catalog, markets, freshness] = await Promise.all([
+      getCatalog(),
+      getMarkets(),
+      getRatesFreshness(),
+    ]);
     return {
       markets,
+      syncedAt: freshness.syncedAt,
+      sources: freshness.sources,
       cryptocurrencies: catalog.cryptocurrencies.map((c) => ({
         id: c.id,
         symbol: c.symbol,
