@@ -743,7 +743,7 @@ export default function AdminSettingsPage() {
           ) : (
             <div className="space-y-4">
               <div className="rounded-xl border border-accent-200 bg-accent-50/50 p-4 space-y-4">
-                <p className="text-xs font-bold uppercase tracking-wide text-accent-400">
+                <p className="text-xs font-bold tracking-wide text-accent-400">
                   Étape 2 — scannez ce QR code avec Google Authenticator
                 </p>
                 {setup.qrDataUrl && (

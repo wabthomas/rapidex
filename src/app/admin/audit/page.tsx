@@ -85,7 +85,7 @@ export default function AdminAuditPage() {
                   className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-800/60"
                 >
                   <span
-                    className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                    className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold ${
                       a.action.includes("failed") || a.action.includes("blocked")
                         ? "bg-red-100 text-red-300"
                         : a.action.includes("confirm") || a.action.includes("completed")

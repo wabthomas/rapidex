@@ -76,6 +76,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   const t = (key: string) => translate(lang, key);
   const pageTitle = translate(lang, pageTitleKey(pathname));
+  const isHome = pathname === "/dashboard";
 
   const loadMe = useCallback(() => {
     api
@@ -244,7 +245,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       {/* Contenu */}
       <div className="md:pl-60">
         {/* Topbar */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-700 bg-slate-900/95 px-4 backdrop-blur md:h-16">
+        <header
+          className={cn(
+            "sticky top-0 z-30 flex h-14 items-center justify-between px-4 backdrop-blur md:h-16",
+            isHome
+              ? "border-b border-transparent bg-slate-950/95"
+              : "border-b border-slate-700 bg-slate-900/95",
+          )}
+        >
           <Link
             href="/settings"
             className="flex min-w-0 items-center gap-2"
@@ -258,9 +266,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               {me?.user.full_name ?? t("shell.client")}
             </span>
           </Link>
-          <p className="pointer-events-none absolute left-1/2 top-1/2 max-w-[55%] -translate-x-1/2 -translate-y-1/2 truncate text-center text-base font-bold text-slate-50">
-            {pageTitle}
-          </p>
+          {!isHome && (
+            <p className="pointer-events-none absolute left-1/2 top-1/2 max-w-[55%] -translate-x-1/2 -translate-y-1/2 truncate text-center text-base font-bold text-slate-50">
+              {pageTitle}
+            </p>
+          )}
           <Link
             href="/notifications"
             className="relative rounded-lg p-2 text-slate-400 hover:bg-slate-800"
@@ -273,12 +283,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </Link>
         </header>
 
-        <main className="mx-auto max-w-5xl px-4 pb-24 pt-6 md:pb-10">{children}</main>
+        <main className="mx-auto max-w-5xl px-4 pb-28 pt-6 md:pb-10">{children}</main>
       </div>
 
       {/* Navigation inférieure mobile (dont onglet « Vous ») */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-700 bg-slate-900 md:hidden">
-        <div className="grid grid-cols-5">
+      <nav className="fixed inset-x-3 bottom-3 z-40 md:hidden">
+        <div className="mx-auto grid max-w-md grid-cols-5 gap-0.5 rounded-[26px] border border-slate-700/70 bg-slate-900/90 px-1.5 py-1.5 shadow-2xl shadow-black/50 backdrop-blur-xl">
           {MOBILE_NAV.map(({ href, key, icon: Icon }) => {
             const active = pathname === href || pathname.startsWith(href + "/");
             return (
@@ -286,11 +296,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 key={href}
                 href={href}
                 className={cn(
-                  "flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium",
-                  active ? "text-accent-600" : "text-slate-400",
+                  "flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[10px] font-medium transition",
+                  active
+                    ? "bg-accent-500/15 text-accent-300"
+                    : "text-slate-400 hover:text-slate-200",
                 )}
               >
-                <Icon size={20} aria-hidden />
+                <Icon size={19} aria-hidden />
                 {t(key)}
               </Link>
             );

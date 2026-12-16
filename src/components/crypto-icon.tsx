@@ -3,6 +3,9 @@
 import { useState } from "react";
 import { cn } from "@/components/ui";
 
+/** Logos locaux disponibles (public/icons/crypto). */
+const LOCAL_ICONS = new Set(["BTC", "ETH", "SOL", "TRX", "USDC", "USDT"]);
+
 /**
  * Logo réel d'une cryptomonnaie (assets locaux CC0 — public/icons/crypto).
  * Repli : pastille lettre si l'asset est absent (symbole inconnu).
@@ -18,7 +21,7 @@ export function CryptoIcon({
 }) {
   const [failed, setFailed] = useState(false);
 
-  if (failed) {
+  if (failed || !LOCAL_ICONS.has(symbol.toUpperCase())) {
     return (
       <span
         aria-hidden

@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDownUp, RefreshCw, TrendingUp, WifiOff } from "lucide-react";
-import { api, fmtFiat } from "@/lib/api-client";
+import { ArrowDownUp, RefreshCw, Search, X } from "lucide-react";
+import { api } from "@/lib/api-client";
 import { Alert, LoadingBlock, cn } from "@/components/ui";
 import { CryptoIcon } from "@/components/crypto-icon";
 
@@ -16,25 +16,41 @@ interface CatalogMarket {
   fiatCurrency: string;
 }
 
+interface TickerRow {
+  symbol?: string;
+  lastPrice?: string;
+  priceChangePercent?: string;
+  quoteVolume?: string;
+}
+
 interface LiveTicker {
   priceUsd: number;
   changePct: number | null;
-  quoteVolumeUsd: number | null;
+  volumeUsd: number | null;
 }
 
-interface DisplayMarket extends CatalogMarket {
+interface UniverseMarket {
+  symbol: string;
+  pair: string;
+  name: string;
+  supported: boolean;
+  fiatCurrency: string;
+  fallbackRate: number | null;
+  fallbackChange: number | null;
+}
+
+interface DisplayRow extends UniverseMarket {
   price: number;
-  change: number | null;
   priceUsd: number | null;
+  change: number | null;
   volumeUsd: number | null;
   spark: number[] | null;
 }
 
-type SortKey = "name" | "rate" | "change";
-type WsStatus = "connecting" | "live" | "offline";
+type SortKey = "volume" | "name" | "rate" | "change";
 
-/** Paires Binance pour chaque crypto du catalogue (USDT = USD/RWF). */
-const PAIRS: Record<string, string> = {
+/** Paires Binance pour les cryptos du catalogue. */
+const PAIR_BY_SYMBOL: Record<string, string> = {
   BTC: "BTCUSDT",
   ETH: "ETHUSDT",
   USDC: "USDCUSDT",
@@ -42,28 +58,28 @@ const PAIRS: Record<string, string> = {
   TRX: "TRXUSDT",
 };
 
-const SYMBOLS_BY_PAIR: Record<string, string> = {
-  BTCUSDT: "BTC",
-  ETHUSDT: "ETH",
-  USDCUSDT: "USDC",
-  SOLUSDT: "SOL",
-  TRXUSDT: "TRX",
-};
-
 const BINANCE_REST = "https://api.binance.com";
 const FX_URL = "https://open.er-api.com/v6/latest/USD";
-const REST_REFRESH_MS = 15_000;
-const FX_REFRESH_MS = 120_000;
-const SPARKLINE_REFRESH_MS = 5 * 60_000;
+const TOP_MARKETS = 150;
+const PAGE_SIZE = 30;
+const FALLBACK_REFRESH_MS = 15_000;
+const FLASH_FLUSH_MS = 600;
 const WS_RECONNECT_MS = 5_000;
 
 function fmtUsd(value: number): string {
+  const digits = value >= 1 ? 2 : value >= 0.01 ? 4 : 8;
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
     minimumFractionDigits: 2,
-    maximumFractionDigits: value < 1 ? 4 : 2,
+    maximumFractionDigits: digits,
   }).format(value);
+}
+
+function fmtRwfPrice(value: number, currency: string): string {
+  if (!Number.isFinite(value)) return "—";
+  const digits = value >= 100 ? 2 : value >= 1 ? 4 : 8;
+  return `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: digits }).format(value)} ${currency}`;
 }
 
 function fmtCompactUsd(value: number): string {
@@ -77,11 +93,11 @@ function fmtCompactUsd(value: number): string {
 /** Mini-courbe 24 h (clôtures horaires Binance). */
 function Sparkline({ data, positive }: { data: number[]; positive: boolean }) {
   if (!data || data.length < 2) {
-    return <div className="h-8 w-16 shrink-0" aria-hidden />;
+    return <div className="h-6 w-14 shrink-0" aria-hidden />;
   }
-  const width = 64;
-  const height = 32;
-  const pad = 3;
+  const width = 56;
+  const height = 24;
+  const pad = 2;
   const min = Math.min(...data);
   const max = Math.max(...data);
   const range = max - min || 1;
@@ -97,14 +113,14 @@ function Sparkline({ data, positive }: { data: number[]; positive: boolean }) {
       width={width}
       height={height}
       viewBox={`0 0 ${width} ${height}`}
-      className="h-8 w-16 shrink-0"
+      className="h-6 w-14 shrink-0"
       aria-hidden
     >
       <polyline
         points={points}
         fill="none"
         stroke={positive ? "#34d399" : "#fb7185"}
-        strokeWidth="1.6"
+        strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -113,107 +129,356 @@ function Sparkline({ data, positive }: { data: number[]; positive: boolean }) {
 }
 
 /**
- * Écran Marchés : prix en direct (Binance REST + WebSocket), taux USD→RWF
- * live (open.er-api.com), variation 24 h, volume et mini-courbes.
+ * Écran Marchés : plus de 100 marchés Binance (USDT) en chargement continu,
+ * prix en direct (WebSocket miniTicker, repli REST), FX USD→RWF live,
+ * variation 24 h, volume, mini-courbes et recherche.
  */
 export default function MarketsPage() {
-  const [markets, setMarkets] = useState<CatalogMarket[] | null>(null);
+  const [universe, setUniverse] = useState<UniverseMarket[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sort, setSort] = useState<SortKey>("name");
-  const [favorites, setFavorites] = useState<string[]>([]);
-  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [tickers, setTickers] = useState<Record<string, LiveTicker>>({});
-  const tickersRef = useRef<Record<string, LiveTicker>>({});
   const [usdRwf, setUsdRwf] = useState<number | null>(null);
   const [sparklines, setSparklines] = useState<Record<string, number[]>>({});
-  const [wsStatus, setWsStatus] = useState<WsStatus>("connecting");
-  const [lastUpdate, setLastUpdate] = useState<number | null>(null);
   const [flash, setFlash] = useState<Record<string, { dir: "up" | "down"; n: number }>>({});
-  const [refreshing, setRefreshing] = useState(false);
+  const [sort, setSort] = useState<SortKey>("volume");
+  const [favorites, setFavorites] = useState<string[]>([]);
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [query, setQuery] = useState("");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
-  const applyTickers = useCallback((updates: Record<string, LiveTicker>) => {
-    const prev = tickersRef.current;
-    const next = { ...prev };
-    const changed: Record<string, "up" | "down"> = {};
+  const liveRef = useRef<Record<string, LiveTicker>>({});
+  const shownRef = useRef<Record<string, LiveTicker>>({});
+  const dirtyRef = useRef(false);
+  const wsStatusRef = useRef<"connecting" | "live" | "offline">("connecting");
+  const sparkRequestedRef = useRef<Set<string>>(new Set());
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  const applyLive = useCallback((updates: Record<string, LiveTicker>) => {
+    const live = liveRef.current;
+    let changed = false;
     for (const [symbol, tick] of Object.entries(updates)) {
-      if (!Number.isFinite(tick.priceUsd)) continue;
-      const old = prev[symbol]?.priceUsd;
-      if (old !== undefined && tick.priceUsd !== old) {
-        changed[symbol] = tick.priceUsd > old ? "up" : "down";
-      }
-      next[symbol] = tick;
+      live[symbol] = tick;
+      changed = true;
     }
-    tickersRef.current = next;
-    setTickers(next);
-    setLastUpdate(Date.now());
-    if (Object.keys(changed).length > 0) {
-      setFlash((prevFlash) => {
-        const nf = { ...prevFlash };
-        for (const [symbol, dir] of Object.entries(changed)) {
-          nf[symbol] = { dir, n: (prevFlash[symbol]?.n ?? 0) + 1 };
-        }
-        return nf;
-      });
-    }
+    if (changed) dirtyRef.current = true;
   }, []);
 
-  const loadCatalog = useCallback(() => {
+  /** Chargements initiaux : catalogue (6 actifs) + tous les tickers Binance. */
+  const loadAll = useCallback(async () => {
     setRefreshing(true);
-    api
-      .get<{ markets: CatalogMarket[] }>("/api/catalog")
-      .then((d) => {
-        setMarkets(d.markets ?? []);
-        setError(null);
-        setUsdRwf((prev) => {
-          if (prev !== null) return prev;
-          const usdt = (d.markets ?? []).find((m) => m.symbol === "USDT");
-          const value = usdt ? Number(usdt.rate) : NaN;
-          return Number.isFinite(value) && value > 0 ? value : null;
+    setError(null);
+    try {
+      const [catalogData, tickersRes] = await Promise.all([
+        api.get<{ markets: CatalogMarket[] }>("/api/catalog").catch(() => ({ markets: [] })),
+        fetch(`${BINANCE_REST}/api/v3/ticker/24hr`, { cache: "no-store" }).catch(() => null),
+      ]);
+      let rawTickers: TickerRow[] = [];
+      if (tickersRes && tickersRes.ok) {
+        try {
+          const json: unknown = await tickersRes.json();
+          if (Array.isArray(json)) rawTickers = json as TickerRow[];
+        } catch {
+          /* ignoré */
+        }
+      }
+      const catalog = catalogData.markets ?? [];
+      const catalogBySymbol = new Map(catalog.map((m) => [m.symbol, m]));
+      const initialTickers: Record<string, LiveTicker> = {};
+
+      const usdtRows = rawTickers
+        .filter((r) => r.symbol && r.symbol.endsWith("USDT"))
+        .map((r) => ({ ...r, volume: Number(r.quoteVolume) }))
+        .filter((r) => Number.isFinite(r.volume) && r.volume > 0)
+        .sort((a, b) => b.volume - a.volume)
+        .slice(0, TOP_MARKETS);
+
+      const universe: UniverseMarket[] = [];
+      const seen = new Set<string>();
+      const addRow = (row: UniverseMarket) => {
+        if (seen.has(row.symbol)) return;
+        seen.add(row.symbol);
+        universe.push(row);
+      };
+
+      // USDT (cours = USD→RWF) toujours en tête du classement « Volume ».
+      const usdtCatalog = catalogBySymbol.get("USDT");
+      const usdtFallback = usdtCatalog ? Number(usdtCatalog.rate) : NaN;
+      addRow({
+        symbol: "USDT",
+        pair: "",
+        name: usdtCatalog?.name ?? "Tether USD",
+        supported: Boolean(usdtCatalog),
+        fiatCurrency: usdtCatalog?.fiatCurrency ?? "RWF",
+        fallbackRate: Number.isFinite(usdtFallback) ? usdtFallback : null,
+        fallbackChange:
+          usdtCatalog?.change24hPct != null ? Number(usdtCatalog.change24hPct) : null,
+      });
+      initialTickers["USDT"] = { priceUsd: 1, changePct: null, volumeUsd: null };
+
+      // Top marchés Binance USDT par volume.
+      for (const r of usdtRows) {
+        const pair = r.symbol ?? "";
+        const symbol = pair.slice(0, -4);
+        if (!symbol) continue;
+        const catalogInfo = catalogBySymbol.get(symbol);
+        const priceUsd = Number(r.lastPrice);
+        const changePct = Number(r.priceChangePercent);
+        const volumeUsd = Number(r.quoteVolume);
+        if (Number.isFinite(priceUsd)) {
+          initialTickers[symbol] = {
+            priceUsd,
+            changePct: Number.isFinite(changePct) ? changePct : null,
+            volumeUsd: Number.isFinite(volumeUsd) ? volumeUsd : null,
+          };
+        }
+        addRow({
+          symbol,
+          pair,
+          name: catalogInfo?.name ?? symbol,
+          supported: Boolean(catalogInfo),
+          fiatCurrency: catalogInfo?.fiatCurrency ?? "RWF",
+          fallbackRate: catalogInfo ? Number(catalogInfo.rate) : null,
+          fallbackChange:
+            catalogInfo?.change24hPct != null ? Number(catalogInfo.change24hPct) : null,
         });
-      })
-      .catch((e) => setError(e instanceof Error ? e.message : "Marchés indisponibles"))
-      .finally(() => setRefreshing(false));
+      }
+
+      // Cryptos du catalogue absentes du top (ex. Binance indisponible).
+      for (const c of catalog) {
+        if (seen.has(c.symbol)) continue;
+        const pair = PAIR_BY_SYMBOL[c.symbol];
+        if (!pair) continue;
+        addRow({
+          symbol: c.symbol,
+          pair,
+          name: c.name,
+          supported: true,
+          fiatCurrency: c.fiatCurrency,
+          fallbackRate: Number.isFinite(Number(c.rate)) ? Number(c.rate) : null,
+          fallbackChange: c.change24hPct != null ? Number(c.change24hPct) : null,
+        });
+        if (c.symbol === "USDT") {
+          initialTickers["USDT"] = { priceUsd: 1, changePct: null, volumeUsd: null };
+        }
+      }
+
+      // Repli FX : taux USDT du catalogue si le live n'est pas encore arrivé.
+      const usdtRate = usdtCatalog ? Number(usdtCatalog.rate) : NaN;
+      if (Number.isFinite(usdtRate) && usdtRate > 0) {
+        setUsdRwf((prev) => prev ?? usdtRate);
+      }
+
+      liveRef.current = initialTickers;
+      shownRef.current = initialTickers;
+      dirtyRef.current = false;
+      setTickers(initialTickers);
+      setUniverse(universe);
+      setVisibleCount(PAGE_SIZE);
+      if (universe.length === 0) {
+        setError("Marchés indisponibles pour le moment");
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Marchés indisponibles");
+    } finally {
+      setRefreshing(false);
+    }
   }, []);
 
-  const fetchTickers = useCallback(async () => {
+  useEffect(() => {
+    void loadAll();
     try {
-      const pairs = Object.values(PAIRS);
-      const res = await fetch(
-        `${BINANCE_REST}/api/v3/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(pairs))}`,
-        { cache: "no-store" },
-      );
-      if (!res.ok) return;
-      const data: unknown = await res.json();
-      if (!Array.isArray(data)) return;
-      const updates: Record<string, LiveTicker> = {};
-      for (const raw of data as {
-        symbol?: string;
-        lastPrice?: string;
-        priceChangePercent?: string;
-        quoteVolume?: string;
-      }[]) {
-        const symbol = raw.symbol ? SYMBOLS_BY_PAIR[raw.symbol] : undefined;
-        if (!symbol) continue;
-        const priceUsd = Number(raw.lastPrice);
-        if (!Number.isFinite(priceUsd)) continue;
-        const changePct = Number(raw.priceChangePercent);
-        const quoteVolumeUsd = Number(raw.quoteVolume);
-        updates[symbol] = {
-          priceUsd,
-          changePct: Number.isFinite(changePct) ? changePct : null,
-          quoteVolumeUsd: Number.isFinite(quoteVolumeUsd) ? quoteVolumeUsd : null,
-        };
-      }
-      if (Object.keys(updates).length > 0) applyTickers(updates);
+      const raw = localStorage.getItem("mgx_favorites");
+      if (raw) setFavorites(JSON.parse(raw));
     } catch {
-      /* silencieux : repli sur les taux du catalogue */
+      /* prefs absentes */
     }
-  }, [applyTickers]);
+  }, [loadAll]);
 
-  const loadSparklines = useCallback(async () => {
-    try {
+  // Taux de change USD → RWF en direct (repli : taux USDT du catalogue)
+  useEffect(() => {
+    let cancelled = false;
+    async function loadFx() {
+      try {
+        const res = await fetch(FX_URL, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as { rates?: Record<string, unknown> };
+        const rwf = Number(data.rates?.RWF);
+        if (!cancelled && Number.isFinite(rwf) && rwf > 0) setUsdRwf(rwf);
+      } catch {
+        /* repli catalogue */
+      }
+    }
+    void loadFx();
+    const t = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadFx();
+    }, 120_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(t);
+    };
+  }, []);
+
+  // Paires live (WebSocket + repli REST)
+  const pairEntries = useMemo(
+    () =>
+      (universe ?? [])
+        .filter((u) => u.pair)
+        .map((u) => ({ symbol: u.symbol, pair: u.pair })),
+    [universe],
+  );
+
+  // Flux WebSocket Binance (miniTicker ~1 s par paire)
+  useEffect(() => {
+    if (pairEntries.length === 0) return;
+    let ws: WebSocket | null = null;
+    let closed = false;
+    let reconnectTimer: number | null = null;
+    const streams = pairEntries
+      .map(({ pair }) => `${pair.toLowerCase()}@miniTicker`)
+      .join("/");
+
+    const connect = () => {
+      if (closed) return;
+      wsStatusRef.current = "connecting";
+      try {
+        ws = new WebSocket(`wss://stream.binance.com:9443/stream?streams=${streams}`);
+      } catch {
+        wsStatusRef.current = "offline";
+        reconnectTimer = window.setTimeout(connect, WS_RECONNECT_MS);
+        return;
+      }
+      ws.onopen = () => {
+        if (!closed) wsStatusRef.current = "live";
+      };
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(String(event.data)) as {
+            data?: { s?: string; c?: string; o?: string; q?: string };
+          };
+          const d = msg.data;
+          if (!d?.s) return;
+          const symbol = d.s.endsWith("USDT") ? d.s.slice(0, -4) : null;
+          if (!symbol) return;
+          const priceUsd = Number(d.c);
+          if (!Number.isFinite(priceUsd)) return;
+          const open = Number(d.o);
+          const changePct = Number.isFinite(open) && open > 0 ? ((priceUsd - open) / open) * 100 : null;
+          const volumeUsd = Number(d.q);
+          applyLive({
+            [symbol]: {
+              priceUsd,
+              changePct,
+              volumeUsd: Number.isFinite(volumeUsd) ? volumeUsd : null,
+            },
+          });
+        } catch {
+          /* message ignoré */
+        }
+      };
+      ws.onclose = () => {
+        if (closed) return;
+        wsStatusRef.current = "offline";
+        reconnectTimer = window.setTimeout(connect, WS_RECONNECT_MS);
+      };
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      try {
+        ws?.close();
+      } catch {
+        /* ignore */
+      }
+    };
+  }, [pairEntries, applyLive]);
+
+  // Repli REST si le WebSocket n'est pas connecté
+  useEffect(() => {
+    if (pairEntries.length === 0) return;
+    let cancelled = false;
+    const pairToSymbol = new Map(pairEntries.map(({ pair, symbol }) => [pair, symbol]));
+
+    async function poll() {
+      if (wsStatusRef.current === "live" || document.visibilityState !== "visible") return;
+      try {
+        const symbols = pairEntries.map(({ pair }) => pair);
+        const res = await fetch(
+          `${BINANCE_REST}/api/v3/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(symbols))}`,
+          { cache: "no-store" },
+        );
+        if (!res.ok || cancelled) return;
+        const data: unknown = await res.json();
+        if (!Array.isArray(data)) return;
+        const updates: Record<string, LiveTicker> = {};
+        for (const raw of data as TickerRow[]) {
+          const symbol = raw.symbol ? pairToSymbol.get(raw.symbol) : undefined;
+          if (!symbol) continue;
+          const priceUsd = Number(raw.lastPrice);
+          if (!Number.isFinite(priceUsd)) continue;
+          const changePct = Number(raw.priceChangePercent);
+          const volumeUsd = Number(raw.quoteVolume);
+          updates[symbol] = {
+            priceUsd,
+            changePct: Number.isFinite(changePct) ? changePct : null,
+            volumeUsd: Number.isFinite(volumeUsd) ? volumeUsd : null,
+          };
+        }
+        if (Object.keys(updates).length > 0) applyLive(updates);
+      } catch {
+        /* ignoré */
+      }
+    }
+
+    const t = window.setInterval(() => void poll(), FALLBACK_REFRESH_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(t);
+    };
+  }, [pairEntries, applyLive]);
+
+  // Vidage groupé des mises à jour live (~1,6 fois par seconde)
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      if (!dirtyRef.current) return;
+      dirtyRef.current = false;
+      const next = { ...liveRef.current };
+      const prev = shownRef.current;
+      const flashes: Record<string, "up" | "down"> = {};
+      for (const [symbol, tick] of Object.entries(next)) {
+        const old = prev[symbol]?.priceUsd;
+        if (old !== undefined && tick.priceUsd !== old) {
+          flashes[symbol] = tick.priceUsd > old ? "up" : "down";
+        }
+      }
+      if (Object.keys(flashes).length > 0) {
+        setFlash((prevFlash) => {
+          const nf = { ...prevFlash };
+          for (const [symbol, dir] of Object.entries(flashes)) {
+            nf[symbol] = { dir, n: (prevFlash[symbol]?.n ?? 0) + 1 };
+          }
+          return nf;
+        });
+      }
+      shownRef.current = next;
+      setTickers(next);
+    }, FLASH_FLUSH_MS);
+    return () => window.clearInterval(t);
+  }, []);
+
+  // Mini-courbes 24 h, chargées en arrière-plan par lots de 6
+  const loadSparklines = useCallback(async (entries: { symbol: string; pair: string }[]) => {
+    const pending = entries.filter(
+      ({ symbol, pair }) => pair && !sparkRequestedRef.current.has(symbol),
+    );
+    if (pending.length === 0) return;
+    pending.forEach(({ symbol }) => sparkRequestedRef.current.add(symbol));
+    for (let i = 0; i < pending.length; i += 6) {
+      const batch = pending.slice(i, i + 6);
       const results = await Promise.all(
-        Object.entries(PAIRS).map(async ([symbol, pair]) => {
+        batch.map(async ({ symbol, pair }) => {
           try {
             const res = await fetch(
               `${BINANCE_REST}/api/v3/klines?symbol=${pair}&interval=1h&limit=24`,
@@ -238,134 +503,77 @@ export default function MarketsPage() {
       if (Object.keys(next).length > 0) {
         setSparklines((prev) => ({ ...prev, ...next }));
       }
-    } catch {
-      /* silencieux : pas de mini-courbes */
     }
   }, []);
 
-  // Catalogue (noms, symboles, réseaux) + favoris locaux
   useEffect(() => {
-    loadCatalog();
-    try {
-      const raw = localStorage.getItem("mgx_favorites");
-      if (raw) setFavorites(JSON.parse(raw));
-    } catch {
-      /* prefs absentes */
-    }
-  }, [loadCatalog]);
+    if (!universe || universe.length === 0) return;
+    void loadSparklines(
+      universe.filter((u) => u.pair).map(({ symbol, pair }) => ({ symbol, pair })),
+    );
+  }, [universe, loadSparklines]);
 
-  // Taux de change USD → RWF en direct (repli : taux USDT du catalogue)
+  // Recherche / filtres → on revient au premier lot
   useEffect(() => {
-    let cancelled = false;
-    async function loadFx() {
-      try {
-        const res = await fetch(FX_URL, { cache: "no-store" });
-        if (!res.ok) return;
-        const data = (await res.json()) as { rates?: Record<string, unknown> };
-        const rwf = Number(data.rates?.RWF);
-        if (!cancelled && Number.isFinite(rwf) && rwf > 0) setUsdRwf(rwf);
-      } catch {
-        /* repli sur le catalogue */
-      }
-    }
-    void loadFx();
-    const t = window.setInterval(() => {
-      if (document.visibilityState === "visible") void loadFx();
-    }, FX_REFRESH_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(t);
-    };
-  }, []);
+    setVisibleCount(PAGE_SIZE);
+  }, [query, onlyFavorites, sort]);
 
-  // Tickers REST (filet de sécurité + premier chargement)
-  useEffect(() => {
-    void fetchTickers();
-    const t = window.setInterval(() => {
-      if (document.visibilityState === "visible") void fetchTickers();
-    }, REST_REFRESH_MS);
-    return () => window.clearInterval(t);
-  }, [fetchTickers]);
-
-  // Flux WebSocket Binance : mises à jour ~1 s (comme Binance / Trust Wallet)
-  useEffect(() => {
-    let ws: WebSocket | null = null;
-    let closed = false;
-    let reconnectTimer: number | null = null;
-
-    const connect = () => {
-      if (closed) return;
-      setWsStatus("connecting");
-      const streams = Object.values(PAIRS)
-        .map((pair) => `${pair.toLowerCase()}@ticker`)
-        .join("/");
-      try {
-        ws = new WebSocket(`wss://stream.binance.com:9443/stream?streams=${streams}`);
-      } catch {
-        setWsStatus("offline");
-        reconnectTimer = window.setTimeout(connect, WS_RECONNECT_MS);
-        return;
-      }
-      ws.onopen = () => {
-        if (!closed) setWsStatus("live");
-      };
-      ws.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(String(event.data)) as {
-            data?: { s?: string; c?: string; P?: string; q?: string };
-          };
-          const d = msg.data;
-          if (!d?.s) return;
-          const symbol = SYMBOLS_BY_PAIR[d.s];
-          if (!symbol) return;
-          const priceUsd = Number(d.c);
-          if (!Number.isFinite(priceUsd)) return;
-          const changePct = Number(d.P);
-          const quoteVolumeUsd = Number(d.q);
-          applyTickers({
-            [symbol]: {
-              priceUsd,
-              changePct: Number.isFinite(changePct) ? changePct : null,
-              quoteVolumeUsd: Number.isFinite(quoteVolumeUsd) ? quoteVolumeUsd : null,
-            },
-          });
-        } catch {
-          /* message ignoré */
+  const rows = useMemo<DisplayRow[]>(() => {
+    const q = query.trim().toLowerCase();
+    const list = (universe ?? [])
+      .filter((m) => !onlyFavorites || favorites.includes(m.symbol))
+      .filter(
+        (m) =>
+          !q ||
+          m.symbol.toLowerCase().includes(q) ||
+          m.name.toLowerCase().includes(q) ||
+          m.pair.toLowerCase().includes(q),
+      )
+      .map((m) => {
+        const tick = tickers[m.symbol];
+        let priceUsd: number | null = tick?.priceUsd ?? null;
+        let change: number | null = tick?.changePct ?? m.fallbackChange;
+        if (priceUsd === null && m.fallbackRate !== null && usdRwf) {
+          priceUsd = m.fallbackRate / usdRwf;
         }
-      };
-      ws.onclose = () => {
-        if (closed) return;
-        setWsStatus("offline");
-        reconnectTimer = window.setTimeout(connect, WS_RECONNECT_MS);
-      };
-    };
+        let price = m.fallbackRate ?? 0;
+        if (usdRwf && priceUsd !== null) price = priceUsd * usdRwf;
+        return {
+          ...m,
+          price,
+          priceUsd,
+          change,
+          volumeUsd: tick?.volumeUsd ?? null,
+          spark: sparklines[m.symbol] ?? null,
+        };
+      });
 
-    connect();
-    return () => {
-      closed = true;
-      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
-      try {
-        ws?.close();
-      } catch {
-        /* ignore */
-      }
-    };
-  }, [applyTickers]);
+    // « volume » = classement initial par volume (universe déjà trié)
+    if (sort === "name") list.sort((a, b) => a.symbol.localeCompare(b.symbol));
+    if (sort === "rate") list.sort((a, b) => b.price - a.price);
+    if (sort === "change")
+      list.sort((a, b) => (b.change ?? -Infinity) - (a.change ?? -Infinity));
+    return list;
+  }, [universe, tickers, usdRwf, sparklines, sort, onlyFavorites, favorites, query]);
 
-  // Mini-courbes 24 h
+  // Chargement continu : sentinelle en bas de liste
+  const hasMore = visibleCount < rows.length;
   useEffect(() => {
-    void loadSparklines();
-    const t = window.setInterval(() => {
-      if (document.visibilityState === "visible") void loadSparklines();
-    }, SPARKLINE_REFRESH_MS);
-    return () => window.clearInterval(t);
-  }, [loadSparklines]);
+    const el = sentinelRef.current;
+    if (!el || !hasMore) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((count) => Math.min(count + PAGE_SIZE, rows.length));
+        }
+      },
+      { rootMargin: "240px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, rows.length, visibleCount]);
 
-  function refreshAll() {
-    loadCatalog();
-    void fetchTickers();
-    void loadSparklines();
-  }
+  const visibleRows = rows.slice(0, visibleCount);
 
   function toggleFavorite(symbol: string) {
     setFavorites((prev) => {
@@ -379,104 +587,58 @@ export default function MarketsPage() {
     });
   }
 
-  const rows = useMemo<DisplayMarket[]>(() => {
-    const list = (markets ?? [])
-      .filter((m) => !onlyFavorites || favorites.includes(m.symbol))
-      .map((m) => {
-        const tick = tickers[m.symbol];
-        let price = Number(m.rate);
-        let change = m.change24hPct === null ? null : Number(m.change24hPct);
-        let priceUsd: number | null = null;
-
-        if (m.symbol === "USDT" && usdRwf) {
-          // 1 USDT ≈ 1 USD : prix = taux USD→RWF en direct
-          price = usdRwf;
-          priceUsd = 1;
-          change = null;
-        } else if (tick && usdRwf) {
-          price = tick.priceUsd * usdRwf;
-          priceUsd = tick.priceUsd;
-          change = tick.changePct;
-        } else if (tick) {
-          priceUsd = tick.priceUsd;
-          change = tick.changePct;
-        }
-
-        return {
-          ...m,
-          price,
-          change,
-          priceUsd,
-          volumeUsd: tick?.quoteVolumeUsd ?? null,
-          spark: sparklines[m.symbol] ?? null,
-        };
-      });
-
-    if (sort === "name") list.sort((a, b) => a.symbol.localeCompare(b.symbol));
-    if (sort === "rate") list.sort((a, b) => b.price - a.price);
-    if (sort === "change")
-      list.sort((a, b) => (b.change ?? -Infinity) - (a.change ?? -Infinity));
-    return list;
-  }, [markets, tickers, usdRwf, sparklines, sort, onlyFavorites, favorites]);
-
-  const lastLabel = lastUpdate
-    ? new Date(lastUpdate).toLocaleTimeString("fr-FR", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      })
-    : null;
-  const live = wsStatus === "live";
-  const statusText = live
-    ? `Live Binance${lastLabel ? ` · ${lastLabel}` : ""}`
-    : lastUpdate
-      ? `Actu auto${lastLabel ? ` · ${lastLabel}` : ""}`
-      : "Connexion…";
+  function refreshAll() {
+    if (refreshing) return;
+    sparkRequestedRef.current = new Set();
+    void loadAll();
+  }
 
   return (
-    <div className="space-y-4">
-      <header className="flex items-center justify-between gap-3">
-        <p className="text-sm text-slate-400">Prix en direct Binance · variation sur 24 h</p>
-        <div className="flex shrink-0 items-center gap-2">
-          <span
-            title={
-              live
-                ? `Flux Binance connecté${lastLabel ? ` · dernière mise à jour ${lastLabel}` : ""}`
-                : "Connexion au flux Binance en cours (repli : actualisation toutes les 15 s)"
-            }
-            className={cn(
-              "flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold",
-              live
-                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                : "border-orange-500/40 bg-orange-500/10 text-orange-300",
-            )}
-          >
-            {live ? (
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-            ) : (
-              <WifiOff size={11} aria-hidden />
-            )}
-            {statusText}
-          </span>
-          <button
-            type="button"
-            onClick={refreshAll}
-            disabled={refreshing}
-            aria-label="Rafraîchir les marchés"
-            className="rounded-full border border-slate-700 bg-slate-900 p-2 text-slate-400 transition hover:border-accent-500 hover:text-accent-300 disabled:opacity-50"
-          >
-            <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />
-          </button>
-          <TrendingUp className="hidden text-accent-400 sm:block" size={28} aria-hidden />
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Search
+            size={16}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+            aria-hidden
+          />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Rechercher un actif (BTC, ETH…)"
+            className="input"
+            style={{ paddingLeft: 36, paddingRight: 36 }}
+            aria-label="Rechercher un marché"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              aria-label="Effacer la recherche"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-500 hover:text-slate-200"
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
-      </header>
+        <button
+          type="button"
+          onClick={refreshAll}
+          disabled={refreshing}
+          aria-label="Rafraîchir les marchés"
+          className="rounded-full border border-slate-700 bg-slate-900 p-2.5 text-slate-400 transition hover:border-accent-500 hover:text-accent-300 disabled:opacity-50"
+        >
+          <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
+        </button>
+      </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => setOnlyFavorites(false)}
           className={cn(
-            "rounded-full px-4 py-1.5 text-sm font-semibold transition",
+            "rounded-full px-3.5 py-1.5 text-xs font-semibold transition",
             !onlyFavorites ? "bg-accent-600 text-white" : "border border-slate-700 text-slate-400",
           )}
         >
@@ -486,20 +648,21 @@ export default function MarketsPage() {
           type="button"
           onClick={() => setOnlyFavorites(true)}
           className={cn(
-            "rounded-full px-4 py-1.5 text-sm font-semibold transition",
+            "rounded-full px-3.5 py-1.5 text-xs font-semibold transition",
             onlyFavorites ? "bg-accent-600 text-white" : "border border-slate-700 text-slate-400",
           )}
         >
           Favoris ★
         </button>
         <div className="ml-auto flex items-center gap-1 text-xs text-slate-500">
-          <ArrowDownUp size={14} aria-hidden />
+          <ArrowDownUp size={13} aria-hidden />
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value as SortKey)}
             className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-300"
             aria-label="Trier les marchés"
           >
+            <option value="volume">Volume</option>
             <option value="name">Nom</option>
             <option value="rate">Prix</option>
             <option value="change">Variation 24 h</option>
@@ -508,13 +671,13 @@ export default function MarketsPage() {
       </div>
 
       {error && <Alert kind="error">{error}</Alert>}
-      {!markets && !error && <LoadingBlock label="Chargement des marchés…" />}
+      {!universe && !error && <LoadingBlock label="Chargement des marchés…" />}
 
-      {markets && (
+      {universe && (
         <div className="card overflow-hidden">
-          <div className="grid grid-cols-[minmax(0,1fr)_64px_auto] items-center gap-3 border-b border-slate-800 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <div className="grid grid-cols-[minmax(0,1fr)_56px_auto] items-center gap-3 border-b border-slate-800 px-3 py-2 text-xs font-medium text-slate-500">
             <span>Actif</span>
-            <span className="text-center">24 h</span>
+            <span />
             <span className="text-right">Dernier prix</span>
           </div>
           {rows.length === 0 && (
@@ -522,77 +685,100 @@ export default function MarketsPage() {
               Aucun marché dans cette sélection.
             </p>
           )}
-          {rows.map((m) => {
+          {visibleRows.map((m) => {
             const pct = m.change;
             const fav = favorites.includes(m.symbol);
-            const positive = (pct ?? 0) >= 0;
             const flashInfo = flash[m.symbol];
+            const sub = [
+              m.name !== m.symbol ? m.name : null,
+              m.volumeUsd !== null ? `Vol ${fmtCompactUsd(m.volumeUsd)}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            const identity = (
+              <>
+                <CryptoIcon symbol={m.symbol} size={26} />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-slate-100">{m.symbol}</p>
+                  <p className="truncate text-[10px] text-slate-500">{sub || "—"}</p>
+                </div>
+              </>
+            );
             return (
               <div
                 key={m.symbol}
-                className="grid grid-cols-[minmax(0,1fr)_64px_auto] items-center gap-3 border-b border-slate-800/60 px-4 py-3 last:border-0 hover:bg-slate-800/40"
+                className="grid grid-cols-[minmax(0,1fr)_56px_auto] items-center gap-3 border-b border-slate-800/60 px-3 py-2 last:border-0 hover:bg-slate-800/40"
               >
-                <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex min-w-0 items-center gap-2">
                   <button
                     type="button"
                     onClick={() => toggleFavorite(m.symbol)}
                     className={cn(
-                      "text-base transition",
+                      "text-sm transition",
                       fav ? "text-amber-400" : "text-slate-600 hover:text-amber-400",
                     )}
                     aria-label={fav ? "Retirer des favoris" : "Ajouter aux favoris"}
                   >
                     ★
                   </button>
-                  <CryptoIcon symbol={m.symbol} size={32} />
-                  <div className="min-w-0">
-                    <p className="font-bold text-slate-100">{m.symbol}</p>
-                    <p className="truncate text-[11px] text-slate-500">
-                      {m.name}
-                      {m.volumeUsd !== null ? ` · Vol ${fmtCompactUsd(m.volumeUsd)}` : ""}
-                    </p>
-                  </div>
+                  {m.supported ? (
+                    <Link
+                      href={`/buy?crypto=${m.symbol}`}
+                      className="flex min-w-0 items-center gap-2.5"
+                    >
+                      {identity}
+                    </Link>
+                  ) : (
+                    <div className="flex min-w-0 items-center gap-2.5">{identity}</div>
+                  )}
                 </div>
 
                 <div className="flex justify-center">
-                  <Sparkline data={m.spark ?? []} positive={positive} />
+                  <Sparkline data={m.spark ?? []} positive={(pct ?? 0) >= 0} />
                 </div>
 
                 <div className="text-right">
                   <p
                     key={`${m.symbol}-${flashInfo?.n ?? 0}`}
                     className={cn(
-                      "rounded px-1 font-mono text-sm font-bold tabular-nums text-slate-100",
-                      flashInfo?.dir === "up" ? "flash-up" : flashInfo?.dir === "down" ? "flash-down" : "",
+                      "rounded px-1 font-mono text-xs font-bold tabular-nums text-slate-100",
+                      flashInfo?.dir === "up"
+                        ? "flash-up"
+                        : flashInfo?.dir === "down"
+                          ? "flash-down"
+                          : "",
                     )}
                   >
-                    {fmtFiat(m.price, m.fiatCurrency)}
+                    {fmtRwfPrice(m.price, m.fiatCurrency)}
                   </p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[10px] tabular-nums text-slate-500">
                     {m.priceUsd !== null ? fmtUsd(m.priceUsd) : "—"}
-                  </p>
-                  <p
-                    className={cn(
-                      "mt-0.5 text-xs font-bold tabular-nums",
-                      pct === null
-                        ? "text-slate-500"
-                        : pct >= 0
-                          ? "text-emerald-300"
-                          : "text-red-300",
+                    {pct !== null && (
+                      <span
+                        className={cn(
+                          "ml-1 font-semibold",
+                          pct >= 0 ? "text-emerald-300" : "text-red-300",
+                        )}
+                      >
+                        {pct >= 0 ? "+" : ""}
+                        {pct.toFixed(2)}%
+                      </span>
                     )}
-                  >
-                    {pct === null ? "—" : `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`}
                   </p>
-                  <Link
-                    href={`/buy?crypto=${m.symbol}`}
-                    className="mt-1 inline-block text-[11px] font-bold text-accent-300 hover:underline"
-                  >
-                    Trader
-                  </Link>
                 </div>
               </div>
             );
           })}
+          <div
+            ref={sentinelRef}
+            className="flex items-center justify-center py-3 text-[11px] text-slate-500"
+          >
+            {hasMore
+              ? "Chargement de plus de marchés…"
+              : rows.length > 0
+                ? `${rows.length} marchés affichés`
+                : ""}
+          </div>
         </div>
       )}
     </div>

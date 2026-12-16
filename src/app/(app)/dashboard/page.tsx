@@ -102,7 +102,7 @@ export default function DashboardPage() {
       <div className="card p-5">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <p className="text-xs font-semibold tracking-wide text-slate-500">
               Valeur des achats
             </p>
             <p className="mt-1 text-3xl font-black tabular-nums text-slate-50">
@@ -249,7 +249,7 @@ export default function DashboardPage() {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-bold text-slate-50">
                       {o.reference}
-                      <span className="ml-2 text-[10px] font-bold uppercase text-slate-500">
+                      <span className="ml-2 text-[10px] font-bold text-slate-500">
                         {o.side === "SELL" ? "vente" : "achat"}
                       </span>
                     </p>
