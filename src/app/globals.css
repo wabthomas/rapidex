@@ -302,7 +302,7 @@ body {
    ================================================================ */
 @page {
   size: A4;
-  margin: 15mm 14mm;
+  margin: 10mm 12mm;
 }
 
 @media print {
@@ -312,9 +312,9 @@ body {
   }
 
   /* Papier : texte lisible, fonds et ombres retirés (évite le noir plein) */
-  *,
-  *::before,
-  *::after {
+  body:not(.invoice-mode) *,
+  body:not(.invoice-mode) *::before,
+  body:not(.invoice-mode) *::after {
     color: #111827 !important;
     background: transparent !important;
     border-color: #d1d5db !important;
@@ -339,7 +339,7 @@ body {
     display: none !important;
   }
 
-  a {
+  body:not(.invoice-mode) a {
     color: #111827 !important;
     text-decoration: none !important;
   }
@@ -352,5 +352,71 @@ body {
   img {
     break-inside: avoid;
     max-width: 100% !important;
+  }
+}
+
+/* ================================================================
+   Facture A4 (/orders/[reference]/invoice) — aperçu écran + PDF
+   ================================================================ */
+body.invoice-mode {
+  background: #eef2f7 !important;
+  color: #0f172a;
+}
+
+.invoice-sheet {
+  width: 100%;
+  max-width: 210mm;
+  margin: 0 auto;
+  padding: 14mm 14mm 12mm;
+  background: #ffffff;
+  color: #0f172a;
+  border-radius: 6px;
+  box-shadow: 0 20px 60px rgba(2, 6, 23, 0.35);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.invoice-sheet * {
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.invoice-sheet a {
+  color: #0e7490;
+  text-decoration: underline;
+}
+
+@media (max-width: 640px) {
+  .invoice-sheet {
+    padding: 20px 16px;
+    border-radius: 0;
+  }
+}
+
+@media print {
+  body.invoice-mode {
+    background: #ffffff !important;
+  }
+
+  .invoice-page {
+    min-height: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .invoice-sheet {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .invoice-sheet > div,
+  .invoice-sheet table,
+  .invoice-sheet tr,
+  .invoice-sheet footer {
+    break-inside: avoid;
   }
 }
