@@ -2,9 +2,7 @@
 
 import { useState } from "react";
 import { cn } from "@/components/ui";
-
-/** Logos locaux disponibles (public/icons/crypto). */
-const LOCAL_ICONS = new Set(["BTC", "ETH", "SOL", "TRX", "USDC", "USDT", "PNUT", "EUR"]);
+import { CRYPTO_ICON_FILES } from "@/lib/crypto-icons";
 
 /**
  * Logo réel d'une cryptomonnaie (assets locaux CC0 — public/icons/crypto).
@@ -24,9 +22,8 @@ export function CryptoIcon({
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const upper = symbol.toUpperCase();
-  const localUrl = LOCAL_ICONS.has(upper)
-    ? `/icons/crypto/${upper.toLowerCase()}.png`
-    : null;
+  const file = CRYPTO_ICON_FILES[upper];
+  const localUrl = file ? `/icons/crypto/${file}` : null;
   const url = localUrl ?? src ?? null;
 
   if (!url || failedUrl === url) {
@@ -52,6 +49,7 @@ export function CryptoIcon({
       width={size}
       height={size}
       loading="lazy"
+      referrerPolicy="no-referrer"
       onError={() => setFailedUrl(url)}
       className={cn("shrink-0 object-contain", className)}
     />

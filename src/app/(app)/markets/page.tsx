@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowDownUp, RefreshCw, Search, X } from "lucide-react";
 import { api } from "@/lib/api-client";
@@ -93,6 +93,44 @@ function fmtCompactUsd(value: number): string {
   return `$${value.toFixed(0)}`;
 }
 
+function normalizeSearch(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function isSubsequence(needle: string, haystack: string): boolean {
+  let i = 0;
+  for (let j = 0; j < haystack.length && i < needle.length; j++) {
+    if (haystack[j] === needle[i]) i += 1;
+  }
+  return i === needle.length;
+}
+
+/** Pertinence d'un marché pour une recherche (0 = non retenu). */
+function marketSearchScore(
+  market: { symbol: string; name: string; pair: string },
+  query: string,
+): number {
+  const tokens = query.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return 0;
+  const symbol = normalizeSearch(market.symbol);
+  const name = normalizeSearch(market.name);
+  const pair = normalizeSearch(market.pair);
+  const haystack = `${symbol} ${name} ${pair}`;
+  if (!tokens.every((token) => haystack.includes(token))) return 0;
+  const compact = tokens.join("");
+  if (symbol === query) return 1000;
+  if (symbol.startsWith(compact)) return 900;
+  if (name.startsWith(query)) return 800;
+  if (symbol.includes(compact)) return 700;
+  if (name.includes(query)) return 650;
+  if (isSubsequence(compact, symbol)) return 550;
+  if (isSubsequence(compact, name)) return 450;
+  return 100;
+}
+
 /** Mini-courbe 24 h (clôtures horaires Binance). */
 function Sparkline({ data, positive }: { data: number[]; positive: boolean }) {
   if (!data || data.length < 2) {
@@ -148,7 +186,11 @@ export default function MarketsPage() {
   const [favorites, setFavorites] = useState<string[]>([]);
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(0);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const normalizedQuery = normalizeSearch(deferredQuery.trim());
 
   const liveRef = useRef<Record<string, LiveTicker>>({});
   const shownRef = useRef<Record<string, LiveTicker>>({});
@@ -551,20 +593,11 @@ export default function MarketsPage() {
   // Recherche / filtres → on revient au premier lot
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [query, onlyFavorites, sort]);
+    setActiveSuggestion(0);
+  }, [deferredQuery, onlyFavorites, sort]);
 
-  const rows = useMemo<DisplayRow[]>(() => {
-    const q = query.trim().toLowerCase();
-    const list = (universe ?? [])
-      .filter((m) => !onlyFavorites || favorites.includes(m.symbol))
-      .filter(
-        (m) =>
-          !q ||
-          m.symbol.toLowerCase().includes(q) ||
-          m.name.toLowerCase().includes(q) ||
-          m.pair.toLowerCase().includes(q),
-      )
-      .map((m) => {
+  const enriched = useMemo<DisplayRow[]>(() => {
+    return (universe ?? []).map((m) => {
         const tick = tickers[m.symbol];
         let priceUsd: number | null = tick?.priceUsd ?? null;
         let change: number | null = tick?.changePct ?? m.fallbackChange;
@@ -582,14 +615,40 @@ export default function MarketsPage() {
           spark: sparklines[m.symbol] ?? null,
         };
       });
+  }, [universe, tickers, usdRwf, sparklines]);
 
-    // « volume » = classement initial par volume (universe déjà trié)
-    if (sort === "name") list.sort((a, b) => a.symbol.localeCompare(b.symbol));
-    if (sort === "rate") list.sort((a, b) => b.price - a.price);
-    if (sort === "change")
-      list.sort((a, b) => (b.change ?? -Infinity) - (a.change ?? -Infinity));
+  const searched = useMemo<DisplayRow[]>(() => {
+    if (!normalizedQuery) return enriched;
+    const scored: { row: DisplayRow; score: number }[] = [];
+    for (const row of enriched) {
+      const score = marketSearchScore(row, normalizedQuery);
+      if (score > 0) scored.push({ row, score });
+    }
+    scored.sort(
+      (a, b) =>
+        b.score - a.score ||
+        (b.row.volumeUsd ?? -1) - (a.row.volumeUsd ?? -1),
+    );
+    return scored.map((entry) => entry.row);
+  }, [enriched, normalizedQuery]);
+
+  const suggestions = useMemo(
+    () => (normalizedQuery ? searched.slice(0, 8) : []),
+    [searched, normalizedQuery],
+  );
+
+  const rows = useMemo<DisplayRow[]>(() => {
+    const list = searched.filter((m) => !onlyFavorites || favorites.includes(m.symbol));
+    // Avec une recherche : classement par pertinence ; sinon par critère choisi.
+    if (!normalizedQuery) {
+      // « volume » = classement initial par volume (universe déjà trié)
+      if (sort === "name") list.sort((a, b) => a.symbol.localeCompare(b.symbol));
+      if (sort === "rate") list.sort((a, b) => b.price - a.price);
+      if (sort === "change")
+        list.sort((a, b) => (b.change ?? -Infinity) - (a.change ?? -Infinity));
+    }
     return list;
-  }, [universe, tickers, usdRwf, sparklines, sort, onlyFavorites, favorites, query]);
+  }, [searched, sort, onlyFavorites, favorites, normalizedQuery]);
 
   // Chargement continu : sentinelle en bas de liste
   const hasMore = visibleCount < rows.length;
@@ -628,6 +687,31 @@ export default function MarketsPage() {
     void loadAll();
   }
 
+  function selectSuggestion(market: DisplayRow) {
+    setQuery(market.symbol);
+    setSearchFocused(false);
+    setActiveSuggestion(0);
+  }
+
+  function onSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Escape") {
+      setSearchFocused(false);
+      return;
+    }
+    if (suggestions.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveSuggestion((index) => (index + 1) % suggestions.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveSuggestion((index) => (index - 1 + suggestions.length) % suggestions.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const pick = suggestions[activeSuggestion] ?? suggestions[0];
+      if (pick) selectSuggestion(pick);
+    }
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
@@ -640,11 +724,19 @@ export default function MarketsPage() {
           <input
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Rechercher un actif (BTC, ETH…)"
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActiveSuggestion(0);
+              setSearchFocused(true);
+            }}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
+            onKeyDown={onSearchKeyDown}
+            placeholder="Rechercher un actif (BTC, Bitcoin…)"
             className="input"
             style={{ paddingLeft: 36, paddingRight: 36 }}
             aria-label="Rechercher un marché"
+            autoComplete="off"
           />
           {query && (
             <button
@@ -655,6 +747,57 @@ export default function MarketsPage() {
             >
               <X size={14} />
             </button>
+          )}
+          {searchFocused && normalizedQuery.length > 0 && (
+            <div className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
+              {suggestions.length === 0 ? (
+                <p className="px-3 py-3 text-xs text-slate-400">
+                  Aucun actif trouvé pour « {query.trim()} »
+                </p>
+              ) : (
+                suggestions.map((m, index) => (
+                  <button
+                    key={m.symbol}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => selectSuggestion(m)}
+                    onMouseEnter={() => setActiveSuggestion(index)}
+                    className={cn(
+                      "flex w-full items-center gap-2.5 px-3 py-2 text-left transition",
+                      index === activeSuggestion
+                        ? "bg-slate-800"
+                        : "hover:bg-slate-800/60",
+                    )}
+                  >
+                    <CryptoIcon symbol={m.symbol} src={m.logoUrl} size={24} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-slate-100">
+                        {m.symbol}
+                      </span>
+                      <span className="block truncate text-[10px] text-slate-500">
+                        {m.name}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right">
+                      <span className="block text-xs font-bold tabular-nums text-slate-200">
+                        {fmtRwfPrice(m.price, m.fiatCurrency)}
+                      </span>
+                      {m.change !== null && (
+                        <span
+                          className={cn(
+                            "block text-[10px] font-semibold tabular-nums",
+                            m.change >= 0 ? "text-emerald-300" : "text-red-300",
+                          )}
+                        >
+                          {m.change >= 0 ? "+" : ""}
+                          {m.change.toFixed(2)}%
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
           )}
         </div>
         <button
