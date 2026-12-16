@@ -134,6 +134,29 @@ export default function AdminSettingsPage() {
     }
   }
 
+  /** Synchronisation manuelle des taux depuis le marché (Binance + FX). */
+  async function syncNow() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.post<{ ok: boolean; updated?: number; skipped?: number; error?: string }>(
+        "/api/cron/sync-rates",
+      );
+      if (!r.ok) {
+        setError(r.error ?? "Synchronisation échouée");
+        return;
+      }
+      setToast(
+        `Marché synchronisé — ${r.updated ?? 0} taux mis à jour, ${r.skipped ?? 0} inchangés`,
+      );
+      load();
+    } catch (e) {
+      setError(e instanceof RequestError ? e.message : "Synchronisation impossible");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function start2fa() {
     setBusy(true);
     setError(null);
@@ -314,6 +337,16 @@ export default function AdminSettingsPage() {
           >
             {busy ? <Spinner className="h-4 w-4 text-white" /> : null} Mettre à jour les taux
           </button>
+          <div className="flex flex-wrap items-center gap-3 border-t border-slate-800 pt-4">
+            <button disabled={busy} onClick={syncNow} className="btn-secondary">
+              {busy ? <Spinner className="h-4 w-4" /> : null} Synchroniser maintenant
+              (Binance + FX)
+            </button>
+            <p className="text-xs text-slate-500">
+              Récupère les prix publics (Binance + FX) et recalcule les taux RWF. Le cron
+              respecte vos saisies manuelles ; ce bouton force la reprise du rythme marché.
+            </p>
+          </div>
         </div>
       )}
 

@@ -460,3 +460,19 @@ Push FCM    Inactif   [compte service]   0 token enregistré
 Application APK elle-même (le backend et le protocole d'enregistrement sont
 prêts), envois programmés (cron), signed-callbacks RFC-9421 (durcissement
 optionnel documenté), canaux SMS.
+
+## 8. v3 — Marchés en direct (badge de fraîcheur)
+
+Sur `/markets` (et réutilisé tel quel sur les cartes de l'accueil) :
+
+- **En-tête** : à droite du titre « Marchés », un badge
+  `● Live · MAJ 14:32:05` (point vert = taux synchronisés depuis Binance ;
+  point orange « Taux manuels » si `sources = MANUAL` seul) + bouton ⟳ de
+  rafraîchissement immédiat.
+- **Auto-refresh** : les lignes se re-téléchargent toutes les 20 s sans
+  rechargement de page (le tri et les favoris sont préservés).
+- **Repli** : si la synchro échoue, le badge passe en `● Derniers taux
+  14:30:00` (gris) — l'horodatage dit toujours l'âge réel des données, jamais
+  de faux « live ».
+- Pas de changement de mise en page : dark theme, tri, favoris et `fmtFiat`
+  existants conservés.

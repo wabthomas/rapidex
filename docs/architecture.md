@@ -413,3 +413,66 @@ preuve (ce dernier reste disponible). Il ne concerne que les commandes **ACHAT**
 Activation runtime : `platform_settings` → `pawapay_enabled`,
 `whatsapp_enabled`, `push_enabled` (booléens, onglet « Canaux » des réglages
 admin) — les trois exigent aussi leurs variables d'environnement.
+
+## 13. v3 — Synchronisation temps réel des marchés (2026-12-15)
+
+L'écran **Marchés** (et l'accueil) affichent les taux de `exchange_rates`.
+Objectif : ces taux suivent le marché en quasi temps réel, sans clé API et
+sans simuler de données.
+
+### Sources (cléless, gratuites)
+
+| Donnée | Source | Endpoint |
+|---|---|---|
+| Prix crypto → USDT | **Binance REST public** | `GET /api/v3/ticker/24hr?symbols=[…]` |
+| Taux USD → RWF | **open.er-api.com** | `GET /v6/latest/USD` → `rates.RWF` |
+
+Taux calculé : `rate_RWF = prix_USDT × taux_USDT_RWF` (décimal exact via
+`mulDec` de `src/lib/domain/money.ts`, jamais de float pour le stockage).
+Paires : `BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `TRXUSDT`, `USDCUSDT` ;
+`USDT` = taux RWF directement (stable). Si l'API FX échoue, la
+synchronisation est **annulée** (on ne recalcule jamais un taux RWF sans
+devise fiable) — les derniers taux restent en place.
+
+### Cadence et déclencheurs (3 niveaux)
+
+1. **Cron Vercel** — `vercel.json` → `GET /api/cron/sync-rates`
+   (`*/2 * * * *`), authentifié par `Authorization: Bearer ${CRON_SECRET}`.
+2. **Planificateur serveur** — sur un process Node long-lived (dev,
+   self-hosted), le module `market-sync` enregistre un `setInterval` (2 min,
+   via `globalThis` pour survivre au HMR) dès la première lecture de
+   `/api/catalog`. Désactivé automatiquement sur Vercel (serverless) où le
+   cron fait foi (`process.env.VERCEL`).
+3. **Manuel** — bouton « Synchroniser maintenant » (onglet Taux des réglages
+   admin, permission `settings.manage`) → `POST /api/cron/sync-rates`.
+
+### Règles d'insertion (anti-bruit, historique propre)
+
+- Nouvelle ligne `exchange_rates` seulement si `|Δ| ≥ 0,05 %` depuis le dernier
+  taux **ou** si le dernier a plus de **5 min** (l'historique sert au calcul de
+  la variation 24 h — un point récent est toujours nécessaire).
+- Clôture de l'ancienne ligne (`effective_to = now`) puis insertion du
+  nouveau, `source = 'BINANCE'` (les saisies manuelles restent `MANUAL`).
+- **Précédence manuelle** : si le taux ouvert d'une crypto est `MANUAL`, le
+  cron et le planificateur le **respectent** (aucune écriture). Seul le bouton
+  admin « Synchroniser maintenant » force la reprise (`force: true`).
+- Aucune ligne insérée si le fetch provider échoue (timeout 8 s, best-effort) :
+  jamais de taux inventé.
+
+### Lecture côté client
+
+- `GET /api/catalog` expose en plus `syncedAt` (max `effective_from` des taux
+  actifs) et `sources` (origines des taux actifs).
+- L'écran Marchés rafraîchit les données **toutes les 20 s** et affiche un
+  badge « ● Live » avec l'heure de dernière synchro ; bouton manuel de
+  rafraîchissement. En cas d'échec serveur, les derniers taux connus restent
+  affichés avec leur horodatage (jamais de données fabriquées).
+
+### Échecs et limites
+
+- Sandbox sans egress provider : la synchro échoue proprement (état
+  « derniers taux connus »), les tests couvrent le calcul via fetch simulé.
+- Rate-limit Binance : endpoint `24hr` poids faible, cadence 2 min largement
+  dans les limites. open.er-api : 1 req/min gratuite → cadence 2 min.
+- Le cron Vercel minuté nécessite le plan Pro ; en Hobby, le planificateur
+  serveur + le bouton admin couvrent les déploiements Node long-lived.

@@ -33,6 +33,7 @@ cp .env.example .env.local
 #    PAWAPAY_API_BASE, PAWAPAY_API_TOKEN, PAWAPAY_CALLBACK_URL
 #    WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_TEMPLATES (JSON, optionnel)
 #    FCM_PROJECT_ID, FCM_CLIENT_EMAIL, FCM_PRIVATE_KEY (PEM, \n échappés)
+#    CRON_SECRET (optionnel) — authentification du cron de synchro des marchés
 
 # 3. Base de données (migrations 0001→0007) : via le connecteur Supabase
 #    ou le CLI : supabase db push   (fichiers supabase/migrations/*.sql)
@@ -58,10 +59,11 @@ npm run dev                       # http://localhost:3000
 ## Tests & qualité
 
 ```bash
-npx vitest run      # 79 tests : transitions de statut, décimales/frais (BUY+SELL),
+npx vitest run      # 93 tests : transitions de statut, décimales/frais (BUY+SELL),
                     #            TOTP, adresses BTC/ETH/TRON/SOL, SHA-256,
                     #            PawaPay (corps/contrôle montant), WhatsApp (E.164,
-                    #            templates), FCM (JWT RS256, corps message)
+                    #            templates), FCM (JWT RS256, corps message),
+                    #            synchro marchés (calcul RWF, seuils, providers)
 npx tsc --noEmit    # typage strict — 0 erreur
 npm run build       # build production
 ```
@@ -137,6 +139,10 @@ docs/                        architecture.md · database-schema.md · ui-mockups
      référence commande).
    - *Push APK* : `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`
      (clé PEM du compte de service Firebase, `\n` échappés).
+   - *Marchés temps réel* : `CRON_SECRET` (cron Vercel `*/2` sur
+     `/api/cron/sync-rates` — Binance public + open.er-api.com, sans clé ;
+     sur un serveur Node long-lived un planificateur interne prend le relais,
+     et le bouton « Synchroniser maintenant » des réglages reste disponible).
 3. **Vercel** (ou tout hébergeur Node) : build `next build`, runtime Node 20+.
    Aucun worker requis pour le MVP (le suivi de confirmations est manuel/admin).
 4. **Après mise en production** : désactiver `mailer_autoconfirm`, acturer la

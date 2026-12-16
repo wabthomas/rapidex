@@ -285,3 +285,20 @@ désactivé). Lecture via `getSettings()`.
 - Confirm admin → `payment_claims` (`reference_norm` = `providerTransactionId`,
   unique) + `payment_verifications` FINANCIAL + ledger `ORDER_SALE` : **aucun
   changement**, le dossier PawaPay alimente juste les champs déjà prévus.
+
+## 15. v3 — Synchronisation temps réel des marchés (pas de nouvelle table)
+
+Aucune migration : la synchronisation écrit dans **`exchange_rates`**
+(schéma § historique, inchangé). Éléments de contrat :
+
+- `exchange_rates.source` : `'BINANCE'` pour les taux synchronisés depuis le
+  marché, `'MANUAL'` pour les saisies admin (déjà le cas), seed = démo.
+- Écriture : clôture (`effective_to = now`) + insertion, jamais d'update d'un
+  taux déjà clôturé (figé sur les commandes en cours). Un taux ouvert
+  `MANUAL` n'est jamais écrasé par le cron ; `POST /api/cron/sync-rates`
+  (admin) force la reprise marché (`force`).
+- Lecture : `getMarkets()` (taux actif + base 24 h) inchangée ;
+  `GET /api/catalog` ajoute `syncedAt` (max `effective_from` des taux actifs)
+  et `sources` (distinct des `source` actifs) pour l'indicateur « Live ».
+- Cadence : cron Vercel `*/2` (`CRON_SECRET`) + intervalle serveur 2 min +
+  bouton admin (détail architecture §13).
