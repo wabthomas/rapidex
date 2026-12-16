@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getSettings } from "@/lib/services/pricing";
 import { sendWhatsAppIfEnabled } from "@/lib/services/whatsapp";
 import { sendPushIfEnabled } from "@/lib/services/push";
+import { getNotificationPrefs } from "@/lib/services/notification-prefs";
 
 /**
  * Notifications — inventaire des types (cahier des charges §8).
@@ -39,17 +40,19 @@ export interface NotifyInput {
 
 export async function notifyUser(input: NotifyInput): Promise<void> {
   const supabase = createAdminClient();
-  const rows: Array<Record<string, unknown>> = [
-    {
+  const prefs = await getNotificationPrefs(input.userId);
+  const rows: Array<Record<string, unknown>> = [];
+  if (prefs.inApp) {
+    rows.push({
       user_id: input.userId,
       type: input.type,
       title: input.title,
       body: input.body,
       data: input.data ?? {},
       channel: "IN_APP",
-    },
-  ];
-  if (input.withEmail) {
+    });
+  }
+  if (input.withEmail && prefs.email) {
     rows.push({
       user_id: input.userId,
       type: input.type,
@@ -59,30 +62,36 @@ export async function notifyUser(input: NotifyInput): Promise<void> {
       channel: "EMAIL",
     });
   }
-  const { error } = await supabase.from("notifications").insert(rows);
-  if (error) console.error("[notifications] échec d'insertion :", error);
+  if (rows.length > 0) {
+    const { error } = await supabase.from("notifications").insert(rows);
+    if (error) console.error("[notifications] échec d'insertion :", error);
+  }
 
   // Dispatch sortant best-effort (WhatsApp + Push) — jamais une exception
   try {
     const settings = await getSettings();
     await Promise.all([
-      sendWhatsAppIfEnabled({
-        userId: input.userId,
-        userPhone: await resolveUserPhone(input.userId),
-        type: input.type,
-        title: input.title,
-        body: input.body,
-        data: input.data ?? {},
-        settings,
-      }),
-      sendPushIfEnabled({
-        userId: input.userId,
-        type: input.type,
-        title: input.title,
-        body: input.body,
-        data: input.data ?? {},
-        settings,
-      }),
+      prefs.whatsapp
+        ? sendWhatsAppIfEnabled({
+            userId: input.userId,
+            userPhone: await resolveUserPhone(input.userId),
+            type: input.type,
+            title: input.title,
+            body: input.body,
+            data: input.data ?? {},
+            settings,
+          })
+        : Promise.resolve(),
+      prefs.push
+        ? sendPushIfEnabled({
+            userId: input.userId,
+            type: input.type,
+            title: input.title,
+            body: input.body,
+            data: input.data ?? {},
+            settings,
+          })
+        : Promise.resolve(),
     ]);
   } catch (e) {
     console.error("[notifications] dispatch sortant :", e);
