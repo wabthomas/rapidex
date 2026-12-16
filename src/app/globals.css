@@ -195,3 +195,76 @@ body {
 .label {
   @apply mb-1.5 block text-sm font-medium text-slate-300;
 }
+
+/* ================================================================
+   Accueil v5 (inspiration izichange) — animations
+   ================================================================ */
+@keyframes mgx-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-12px); }
+}
+@keyframes mgx-float-slow {
+  0%, 100% { transform: translateY(0) rotate(-1deg); }
+  50% { transform: translateY(-18px) rotate(1deg); }
+}
+@keyframes mgx-orbit {
+  0% { transform: rotate(0deg) translateX(var(--orbit-r, 160px)) rotate(0deg); }
+  100% { transform: rotate(360deg) translateX(var(--orbit-r, 160px)) rotate(-360deg); }
+}
+@keyframes mgx-pulse-ring {
+  0% { transform: scale(0.9); opacity: 0.7; }
+  70% { transform: scale(1.25); opacity: 0; }
+  100% { transform: scale(1.25); opacity: 0; }
+}
+@keyframes mgx-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@keyframes mgx-word {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes mgx-gradient-x {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+@keyframes mgx-bounce-in {
+  0% { transform: scale(0.6); opacity: 0; }
+  70% { transform: scale(1.05); }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.mgx-float { animation: mgx-float 5s ease-in-out infinite; }
+.mgx-float-slow { animation: mgx-float-slow 7s ease-in-out infinite; }
+.mgx-pulse-ring { animation: mgx-pulse-ring 2.4s cubic-bezier(0.2, 0.6, 0.4, 1) infinite; }
+.mgx-bounce-in { animation: mgx-bounce-in 0.35s ease-out both; }
+
+.mgx-word {
+  display: inline-block;
+  opacity: 0;
+  animation: mgx-word 0.7s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+
+.mgx-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: mgx-marquee var(--mgx-marquee-duration, 28s) linear infinite;
+}
+.mgx-marquee:hover .mgx-marquee-track { animation-play-state: paused; }
+
+.mgx-gradient-text {
+  background: linear-gradient(90deg, #22d3ee, #a78bfa, #22d3ee);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: mgx-gradient-x 6s ease infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mgx-float, .mgx-float-slow, .mgx-pulse-ring, .mgx-bounce-in,
+  .mgx-word, .mgx-marquee-track, .mgx-gradient-text {
+    animation: none !important;
+  }
+  .mgx-word { opacity: 1; }
+}
