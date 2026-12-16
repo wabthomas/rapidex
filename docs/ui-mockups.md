@@ -392,3 +392,71 @@ File « Ventes à créditer » (PAYMENT_RECEIVED) :
 
 Futures, marge, chat, discover/feed, earn/staking, TradFi/Alpha, scanner QR,
 social/P2P, multi-devises hors RWF, app native.
+
+---
+
+## 7. v3 — Maquettes : paiement PawaPay + notifications (dark theme conservé)
+
+###7.1 Détail commande ACHAT — choix du paiement (`PAYMENT_PENDING`)
+Deux cartes côte à côte (mobile : empilées), ton slate-900 + bordures slate-800 :
+
+```
+┌─ Paiement Mobile Money ────────────────────────────────┐
+│ ◉ PawaPay (push sur votre téléphone)                   │
+│   [+250 7…  ▾ MTN MoMo ▾]      [Payer68 766 RWF]      │
+│   → PUSH reçu sur le téléphone, validez avec votre PIN │
+│ ○ Dépôt manuel (numéro + référence + capture)          │
+└────────────────────────────────────────────────────────┘
+```
+- Sélecteur radio `btn` ; formulaire PawaPay replié tant que non choisi.
+- Sous le bouton : note « Le montant exact est débité de votre wallet ;
+  la commande passe en vérification après confirmation du provider. »
+- État du dépôt (poll `?refresh=1`) : chip de statut PawaPay —
+  `ACCEPTED/SUBMITTED` orange « En attente de validation PIN »,
+  `COMPLETED` vert « Paiement reçu — en attente de vérification MGX »,
+  `FAILED/REJECTED` rouge + motif + bouton « Réessayer » (nouveau depositId).
+- Bloc « Dépôt manuel » identique au formulaire actuel (inchangé).
+
+###7.2 Dossier admin — panneau « Paiement PawaPay »
+Sous le bloc « Comparaison des montants » (colonne1) :
+
+```
+┌─ Paiement PawaPay (provider) ──────────────────────────┐
+│ Montant confirmé   68 766 RWF     Devise  RWF          │
+│ MSISDN             +25078…         Opérateur MTN_MOMO_RWA│
+│ providerTxId       ABC123…         depositId 375f…-…    │
+│ Statut             COMPLETED       reçu le 15/12 14:02  │
+│ [Voir le payload brut]  (détail last_payload, admin)   │
+└────────────────────────────────────────────────────────┘
+```
+- Le panneau remplace l'affichage « justificatif image » quand le dépôt existe
+  (le formulaire de décision reste identique : action, justification ≥5 car.).
+- Pré-remplissage : « Référence Mobile Money vérifiée » = `providerTransactionId`,
+  « Montant reçu » = montant confirmé.
+
+###7.3 Profil — cartes « Notifications »
+```
+┌─ Notifications ────────────────────────────────────────┐
+│ Push (mobile)      [2 appareils]   Basculer ▸          │
+│ WhatsApp           +25078…  ✓      Activé par MGX      │
+│ E-mail             client@… ✓                              │
+│ Note : l'APK MG-Exchange s'enregistre automatiquement  │
+│        (POST /api/me/device-tokens).                   │
+└────────────────────────────────────────────────────────┘
+```
+- Liste des `device_tokens` (plateforme, dernier contact, retirer).
+
+###7.4 Réglages admin — onglet « Canaux »
+Trois interrupteurs + état de configuration (secrets jamais affichés) :
+```
+PawaPay     Actif ✓   [jeton configuré]   sandbox: api.sandbox.pawapay.io
+WhatsApp    Actif ✓   [jeton + phone_id]  templates:6/6 mappés
+Push FCM    Inactif   [compte service]   0 token enregistré
+```
+- Bascules → `PUT /api/admin/settings {channels:{…}}` (permission
+  `settings.manage` + TOTP, audit `settings.updated`).
+
+###7.5 Hors périmètre v3
+Application APK elle-même (le backend et le protocole d'enregistrement sont
+prêts), envois programmés (cron), signed-callbacks RFC-9421 (durcissement
+optionnel documenté), canaux SMS.

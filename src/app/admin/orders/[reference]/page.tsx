@@ -70,6 +70,18 @@ interface Dossier {
     sentAt: string | null;
     confirmedAt: string | null;
   }[];
+  pawapayDeposit: {
+    depositId: string;
+    status: string;
+    amount: string;
+    currency: string;
+    phoneNumber: string;
+    provider: string | null;
+    providerTransactionId: string | null;
+    failureReason: Record<string, unknown> | null;
+    requestedAt: string;
+    completedAt: string | null;
+  } | null;
 }
 
 const DECISIONS = [
@@ -116,7 +128,10 @@ export default function AdminOrderDossierPage() {
       setVerifiedRef(
         sell
           ? (dossier.order.depositTxid ?? "")
-          : (dossier.submission?.transactionReference ?? ""),
+          : (dossier.pawapayDeposit?.providerTransactionId ??
+            dossier.pawapayDeposit?.depositId ??
+            dossier.submission?.transactionReference ??
+            ""),
       );
       setTransferForm((f) => ({
         ...f,
@@ -332,6 +347,70 @@ export default function AdminOrderDossierPage() {
               </dl>
             )}
           </section>
+
+          {/* ACHAT : paiement PawaPay (provider) */}
+          {!isSell && d.pawapayDeposit && (
+            <section className="card p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-bold text-slate-50">Paiement PawaPay (provider)</h2>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                    d.pawapayDeposit.status === "COMPLETED"
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : d.pawapayDeposit.status === "FAILED" ||
+                          d.pawapayDeposit.status === "REJECTED"
+                        ? "bg-red-500/20 text-red-300"
+                        : "bg-orange-500/20 text-orange-300"
+                  }`}
+                >
+                  {d.pawapayDeposit.status}
+                </span>
+              </div>
+              <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-slate-400">Montant confirmé</dt>
+                  <dd className="font-bold">
+                    {ff(d.pawapayDeposit.amount, d.pawapayDeposit.currency)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-400">MSISDN payeur</dt>
+                  <dd className="font-mono text-xs font-bold">
+                    {d.pawapayDeposit.phoneNumber}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-400">Opérateur</dt>
+                  <dd className="font-mono text-xs">{d.pawapayDeposit.provider ?? "auto"}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-400">Reçu le</dt>
+                  <dd>{fd(d.pawapayDeposit.requestedAt)}</dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="text-slate-400">providerTransactionId</dt>
+                  <dd className="break-all font-mono text-xs font-bold">
+                    {d.pawapayDeposit.providerTransactionId ?? "—"}
+                  </dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="text-slate-400">depositId (notre UUID)</dt>
+                  <dd className="break-all font-mono text-[11px] text-slate-500">
+                    {d.pawapayDeposit.depositId}
+                  </dd>
+                </div>
+              </dl>
+              {d.pawapayDeposit.failureReason && (
+                <p className="mt-3 rounded-xl bg-red-500/10 p-3 text-xs text-red-200">
+                  Échec : {JSON.stringify(d.pawapayDeposit.failureReason)}
+                </p>
+              )}
+              <p className="mt-3 text-[11px] text-slate-500">
+                Re-check serveur PawaPay effectué — le montant correspond à la commande.
+                La validation financière reste obligatoire avant tout envoi de crypto.
+              </p>
+            </section>
+          )}
 
           {/* Informations financières vérifiées */}
           {(isReviewable || o.status === "PAYMENT_RECEIVED" || o.status === "REJECTED") && (

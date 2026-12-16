@@ -12,7 +12,8 @@ export async function GET(req: Request) {
     await adminGuard(req, { permission: "orders.read" });
     const supabase = createAdminClient();
 
-    const [settings, rates, fees, accounts, methods, networks, depositAddresses] = await Promise.all([
+    const [settings, rates, fees, accounts, methods, networks, depositAddresses, deviceTokens] =
+      await Promise.all([
       getSettings(),
       supabase
         .from("exchange_rates")
@@ -27,6 +28,10 @@ export async function GET(req: Request) {
         .from("deposit_addresses")
         .select("*, blockchain_networks!inner(code)")
         .order("created_at", { ascending: false }),
+      supabase
+        .from("device_tokens")
+        .select("id", { count: "exact", head: true })
+        .eq("enabled", true),
     ]);
 
     // Dernier taux actif par crypto/devise
@@ -104,6 +109,32 @@ export async function GET(req: Request) {
           createdAt: row.created_at,
         };
       }),
+      // Canaux sortants (v3) — état d'activation + configuration env (aucun secret)
+      channels: {
+        pawapay: {
+          enabled: settings["pawapay_enabled"] === true,
+          configured: Boolean(process.env.PAWAPAY_API_BASE && process.env.PAWAPAY_API_TOKEN),
+          baseUrl: process.env.PAWAPAY_API_BASE ?? null,
+        },
+        whatsapp: {
+          enabled: settings["whatsapp_enabled"] === true,
+          configured: Boolean(
+            process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID,
+          ),
+          templates: Object.keys(
+            (await import("@/lib/services/whatsapp")).getWhatsAppTemplates(),
+          ),
+        },
+        push: {
+          enabled: settings["push_enabled"] === true,
+          configured: Boolean(
+            process.env.FCM_PROJECT_ID &&
+              process.env.FCM_CLIENT_EMAIL &&
+              process.env.FCM_PRIVATE_KEY,
+          ),
+          activeTokens: deviceTokens.count ?? 0,
+        },
+      },
     };
   });
 }
@@ -161,6 +192,14 @@ const putSchema = z.object({
         isActive: z.boolean().default(true),
       }),
     )
+    .optional(),
+  /** Activation des canaux sortants (v3) */
+  channels: z
+    .object({
+      pawapayEnabled: z.boolean().optional(),
+      whatsappEnabled: z.boolean().optional(),
+      pushEnabled: z.boolean().optional(),
+    })
     .optional(),
 });
 
@@ -325,6 +364,23 @@ export async function PUT(req: Request) {
           }
         }
         changed.push(`deposit:${d.networkCode}`);
+      }
+    }
+
+    // --- Canaux sortants (PawaPay / WhatsApp / Push) ---
+    if (input.channels) {
+      const map: [string, boolean | undefined][] = [
+        ["pawapay_enabled", input.channels.pawapayEnabled],
+        ["whatsapp_enabled", input.channels.whatsappEnabled],
+        ["push_enabled", input.channels.pushEnabled],
+      ];
+      for (const [key, value] of map) {
+        if (value === undefined) continue;
+        const { error } = await supabase
+          .from("platform_settings")
+          .upsert({ key, value, updated_by: ctx.adminId }, { onConflict: "key" });
+        if (error) throw badRequest(`Canal ${key} refusé`);
+        changed.push(`channel:${key}=${value}`);
       }
     }
 

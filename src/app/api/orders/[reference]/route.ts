@@ -2,6 +2,7 @@ import { apiHandler } from "@/lib/api/http";
 import { notFound } from "@/lib/services/errors";
 import { getOrderDetail } from "@/lib/services/orders";
 import { resolveActor } from "@/lib/services/authz";
+import { getSettings } from "@/lib/services/pricing";
 
 /** GET /api/orders/[reference] — détail complet (suivi + instructions + preuves). */
 export async function GET(_req: Request, ctx: { params: Promise<{ reference: string }> }) {
@@ -10,7 +11,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ reference: str
     const actor = await resolveActor();
     try {
       const detail = await getOrderDetail(reference.toUpperCase(), actor);
-      return serializeDetail(detail);
+      const settings = await getSettings();
+      return serializeDetail(detail, settings["pawapay_enabled"] === true);
     } catch (e) {
       if (e && typeof e === "object" && "status" in e && (e as { status: number }).status === 404) {
         throw notFound(`Commande ${reference} introuvable`);
@@ -21,8 +23,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ reference: str
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-function serializeDetail(detail: any) {
+function serializeDetail(detail: any, pawapayEnabled: boolean) {
   return {
+    pawapayEnabled,
     order: {
       reference: detail.order.reference,
       status: detail.order.status,
